@@ -1,0 +1,11 @@
+Repository-wide license: not yet selected by the project owner.
+
+No new permission to redistribute or sublicense the owner's original design or
+application is granted by this repository organization. The project owner should
+select a license before public distribution.
+
+Files retaining AMD/Xilinx copyright and SPDX-License-Identifier: MIT headers
+remain subject to their stated license. AMD/Xilinx tool-generated material and
+vendor IP remain subject to their respective terms. No Vivado/Vitis IP library,
+generated driver tree, bitstream, XSA, ELF or tool installation is included in
+the repository's source set.
