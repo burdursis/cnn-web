@@ -2,6 +2,11 @@
 # Preserves the existing design; invoke cr_bd_design_1 from create_project.tcl.
 # Proc to create BD design_1
 proc cr_bd_design_1 { parentCell } {
+# The design that will be created by this Tcl proc contains the following
+# module references:
+# util_mii_to_rmii, eth_refclk_out, eth_mdio_iobuf
+
+
 
   # CHANGE DESIGN NAME HERE
   set design_name design_1
@@ -25,6 +30,8 @@ proc cr_bd_design_1 { parentCell } {
   xilinx.com:ip:clk_wiz:6.0\
   xilinx.com:ip:proc_sys_reset:5.0\
   xilinx.com:ip:axi_uartlite:2.0\
+  xilinx.com:ip:axi_ethernetlite:3.0\
+  xilinx.com:ip:xlconstant:1.1\
   xilinx.com:ip:lmb_v10:3.0\
   xilinx.com:ip:lmb_bram_if_cntlr:4.0\
   xilinx.com:ip:blk_mem_gen:8.4\
@@ -46,6 +53,33 @@ proc cr_bd_design_1 { parentCell } {
    }
 
   }
+
+  ##################################################################
+  # CHECK Modules
+  ##################################################################
+  set bCheckModules 1
+  if { $bCheckModules == 1 } {
+     set list_check_mods "\
+  util_mii_to_rmii\
+  eth_refclk_out\
+  eth_mdio_iobuf\
+  "
+
+   set list_mods_missing ""
+   common::send_gid_msg -ssname BD::TCL -id 2020 -severity "INFO" "Checking if the following modules exist in the project's sources: $list_check_mods ."
+
+   foreach mod_vlnv $list_check_mods {
+      if { [can_resolve_reference $mod_vlnv] == 0 } {
+         lappend list_mods_missing $mod_vlnv
+      }
+   }
+
+   if { $list_mods_missing ne "" } {
+      catch {common::send_gid_msg -ssname BD::TCL -id 2021 -severity "ERROR" "The following module(s) are not found in the project: $list_mods_missing" }
+      common::send_gid_msg -ssname BD::TCL -id 2022 -severity "INFO" "Please add source files for the missing module(s) above."
+      set bCheckIPsPassed 0
+   }
+}
 
   if { $bCheckIPsPassed != 1 } {
     common::send_gid_msg -ssname BD::TCL -id 2023 -severity "WARNING" "Will not continue with creation of design due to the error(s) above."
@@ -181,6 +215,15 @@ proc create_hier_cell_microblaze_0_local_memory { parentCell nameHier } {
   set_property -dict [ list \
    CONFIG.POLARITY {ACTIVE_LOW} \
  ] $reset_rtl_0
+  set ETH_TXD [ create_bd_port -dir O -from 1 -to 0 ETH_TXD ]
+  set ETH_TXEN [ create_bd_port -dir O ETH_TXEN ]
+  set ETH_RXD [ create_bd_port -dir I -from 1 -to 0 ETH_RXD ]
+  set ETH_CRSDV [ create_bd_port -dir I ETH_CRSDV ]
+  set ETH_RXERR [ create_bd_port -dir I ETH_RXERR ]
+  set ETH_RSTN [ create_bd_port -dir O -type rst ETH_RSTN ]
+  set ETH_MDC [ create_bd_port -dir O -type clk ETH_MDC ]
+  set ETH_REFCLK [ create_bd_port -dir O ETH_REFCLK ]
+  set ETH_MDIO [ create_bd_port -dir IO ETH_MDIO ]
 
   # Create instance: microblaze_0, and set properties
   set microblaze_0 [ create_bd_cell -type ip -vlnv xilinx.com:ip:microblaze:11.0 microblaze_0 ]
@@ -199,7 +242,7 @@ proc create_hier_cell_microblaze_0_local_memory { parentCell nameHier } {
   # Create instance: microblaze_0_axi_periph, and set properties
   set microblaze_0_axi_periph [ create_bd_cell -type ip -vlnv xilinx.com:ip:smartconnect:1.0 microblaze_0_axi_periph ]
   set_property -dict [list \
-    CONFIG.NUM_MI {2} \
+    CONFIG.NUM_MI {3} \
     CONFIG.NUM_SI {1} \
   ] $microblaze_0_axi_periph
 
@@ -222,8 +265,15 @@ proc create_hier_cell_microblaze_0_local_memory { parentCell nameHier } {
     CONFIG.CLKOUT2_PHASE_ERROR {98.575} \
     CONFIG.CLKOUT2_REQUESTED_OUT_FREQ {50.000} \
     CONFIG.CLKOUT2_USED {true} \
+    CONFIG.CLKOUT3_JITTER {151.636} \
+    CONFIG.CLKOUT3_PHASE_ERROR {98.575} \
+    CONFIG.CLKOUT3_REQUESTED_OUT_FREQ {50} \
+    CONFIG.CLKOUT3_REQUESTED_PHASE {45.000} \
+    CONFIG.CLKOUT3_USED {true} \
     CONFIG.MMCM_CLKOUT1_DIVIDE {20} \
-    CONFIG.NUM_OUT_CLKS {2} \
+    CONFIG.MMCM_CLKOUT2_DIVIDE {20} \
+    CONFIG.MMCM_CLKOUT2_PHASE {45.000} \
+    CONFIG.NUM_OUT_CLKS {3} \
     CONFIG.PRIM_SOURCE {Single_ended_clock_capable_pin} \
   ] $clk_wiz_1
 
@@ -236,10 +286,52 @@ proc create_hier_cell_microblaze_0_local_memory { parentCell nameHier } {
   set_property CONFIG.C_BAUDRATE {115200} $axi_uartlite_0
 
 
+  # Create instance: axi_ethernetlite_0, and set properties
+  set axi_ethernetlite_0 [ create_bd_cell -type ip -vlnv xilinx.com:ip:axi_ethernetlite:3.0 axi_ethernetlite_0 ]
+
+  # Create instance: util_mii_to_rmii_0, and set properties
+  set block_name util_mii_to_rmii
+  set block_cell_name util_mii_to_rmii_0
+  if { [catch {set util_mii_to_rmii_0 [create_bd_cell -type module -reference $block_name $block_cell_name] } errmsg] } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2095 -severity "ERROR" "Unable to add referenced block <$block_name>. Please add the files for ${block_name}'s definition into the project."}
+     return 1
+   } elseif { $util_mii_to_rmii_0 eq "" } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2096 -severity "ERROR" "Unable to referenced block <$block_name>. Please add the files for ${block_name}'s definition into the project."}
+     return 1
+   }
+
+  # Create instance: eth_tx_er_const, and set properties
+  set eth_tx_er_const [ create_bd_cell -type ip -vlnv xilinx.com:ip:xlconstant:1.1 eth_tx_er_const ]
+  set_property CONFIG.CONST_VAL {0} $eth_tx_er_const
+
+
+  # Create instance: eth_refclk_out_0, and set properties
+  set block_name eth_refclk_out
+  set block_cell_name eth_refclk_out_0
+  if { [catch {set eth_refclk_out_0 [create_bd_cell -type module -reference $block_name $block_cell_name] } errmsg] } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2095 -severity "ERROR" "Unable to add referenced block <$block_name>. Please add the files for ${block_name}'s definition into the project."}
+     return 1
+   } elseif { $eth_refclk_out_0 eq "" } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2096 -severity "ERROR" "Unable to referenced block <$block_name>. Please add the files for ${block_name}'s definition into the project."}
+     return 1
+   }
+
+  # Create instance: eth_mdio_iobuf_0, and set properties
+  set block_name eth_mdio_iobuf
+  set block_cell_name eth_mdio_iobuf_0
+  if { [catch {set eth_mdio_iobuf_0 [create_bd_cell -type module -reference $block_name $block_cell_name] } errmsg] } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2095 -severity "ERROR" "Unable to add referenced block <$block_name>. Please add the files for ${block_name}'s definition into the project."}
+     return 1
+   } elseif { $eth_mdio_iobuf_0 eq "" } {
+     catch {common::send_gid_msg -ssname BD::TCL -id 2096 -severity "ERROR" "Unable to referenced block <$block_name>. Please add the files for ${block_name}'s definition into the project."}
+     return 1
+   }
+
   # Create interface connections
   connect_bd_intf_net -intf_net axi_uartlite_0_UART [get_bd_intf_ports uart_rtl_0] [get_bd_intf_pins axi_uartlite_0/UART]
   connect_bd_intf_net -intf_net microblaze_0_axi_dp [get_bd_intf_pins microblaze_0_axi_periph/S00_AXI] [get_bd_intf_pins microblaze_0/M_AXI_DP]
   connect_bd_intf_net -intf_net microblaze_0_axi_periph_M01_AXI [get_bd_intf_pins microblaze_0_axi_periph/M01_AXI] [get_bd_intf_pins axi_uartlite_0/S_AXI]
+  connect_bd_intf_net -intf_net microblaze_0_axi_periph_M02_AXI [get_bd_intf_pins microblaze_0_axi_periph/M02_AXI] [get_bd_intf_pins axi_ethernetlite_0/S_AXI]
   connect_bd_intf_net -intf_net microblaze_0_debug [get_bd_intf_pins mdm_1/MBDEBUG_0] [get_bd_intf_pins microblaze_0/DEBUG]
   connect_bd_intf_net -intf_net microblaze_0_dlmb_1 [get_bd_intf_pins microblaze_0/DLMB] [get_bd_intf_pins microblaze_0_local_memory/DLMB]
   connect_bd_intf_net -intf_net microblaze_0_ilmb_1 [get_bd_intf_pins microblaze_0/ILMB] [get_bd_intf_pins microblaze_0_local_memory/ILMB]
@@ -247,10 +339,34 @@ proc create_hier_cell_microblaze_0_local_memory { parentCell nameHier } {
   connect_bd_intf_net -intf_net microblaze_0_interrupt [get_bd_intf_pins microblaze_0_axi_intc/interrupt] [get_bd_intf_pins microblaze_0/INTERRUPT]
 
   # Create port connections
+  connect_bd_net -net Net  [get_bd_ports ETH_MDIO] \
+  [get_bd_pins eth_mdio_iobuf_0/mdio]
+  connect_bd_net -net axi_ethernetlite_0_phy_mdc  [get_bd_pins axi_ethernetlite_0/phy_mdc] \
+  [get_bd_ports ETH_MDC]
+  connect_bd_net -net axi_ethernetlite_0_phy_mdio_o  [get_bd_pins axi_ethernetlite_0/phy_mdio_o] \
+  [get_bd_pins eth_mdio_iobuf_0/mdio_o]
+  connect_bd_net -net axi_ethernetlite_0_phy_mdio_t  [get_bd_pins axi_ethernetlite_0/phy_mdio_t] \
+  [get_bd_pins eth_mdio_iobuf_0/mdio_t]
+  connect_bd_net -net axi_ethernetlite_0_phy_rst_n  [get_bd_pins axi_ethernetlite_0/phy_rst_n] \
+  [get_bd_ports ETH_RSTN]
+  connect_bd_net -net axi_ethernetlite_0_phy_tx_data  [get_bd_pins axi_ethernetlite_0/phy_tx_data] \
+  [get_bd_pins util_mii_to_rmii_0/mac_txd]
+  connect_bd_net -net axi_ethernetlite_0_phy_tx_en  [get_bd_pins axi_ethernetlite_0/phy_tx_en] \
+  [get_bd_pins util_mii_to_rmii_0/mac_tx_en]
   connect_bd_net -net clk_100MHz_1  [get_bd_ports clk_100MHz] \
   [get_bd_pins clk_wiz_1/clk_in1]
+  connect_bd_net -net clk_wiz_1_clk_out2  [get_bd_pins clk_wiz_1/clk_out2] \
+  [get_bd_pins util_mii_to_rmii_0/ref_clk]
+  connect_bd_net -net clk_wiz_1_clk_out3  [get_bd_pins clk_wiz_1/clk_out3] \
+  [get_bd_pins eth_refclk_out_0/clk_50m]
   connect_bd_net -net clk_wiz_1_locked  [get_bd_pins clk_wiz_1/locked] \
   [get_bd_pins rst_clk_wiz_1_100M/dcm_locked]
+  connect_bd_net -net eth_mdio_iobuf_0_mdio_i  [get_bd_pins eth_mdio_iobuf_0/mdio_i] \
+  [get_bd_pins axi_ethernetlite_0/phy_mdio_i]
+  connect_bd_net -net eth_refclk_out_0_eth_refclk  [get_bd_pins eth_refclk_out_0/eth_refclk] \
+  [get_bd_ports ETH_REFCLK]
+  connect_bd_net -net eth_tx_er_const_dout  [get_bd_pins eth_tx_er_const/dout] \
+  [get_bd_pins util_mii_to_rmii_0/mac_tx_er]
   connect_bd_net -net mdm_1_debug_sys_rst  [get_bd_pins mdm_1/Debug_SYS_Rst] \
   [get_bd_pins rst_clk_wiz_1_100M/mb_debug_sys_rst] \
   [get_bd_pins clk_wiz_1/reset]
@@ -261,9 +377,16 @@ proc create_hier_cell_microblaze_0_local_memory { parentCell nameHier } {
   [get_bd_pins microblaze_0_axi_intc/processor_clk] \
   [get_bd_pins microblaze_0_local_memory/LMB_Clk] \
   [get_bd_pins rst_clk_wiz_1_100M/slowest_sync_clk] \
-  [get_bd_pins axi_uartlite_0/s_axi_aclk]
+  [get_bd_pins axi_uartlite_0/s_axi_aclk] \
+  [get_bd_pins axi_ethernetlite_0/s_axi_aclk]
   connect_bd_net -net microblaze_0_intr  [get_bd_pins microblaze_0_xlconcat/dout] \
   [get_bd_pins microblaze_0_axi_intc/intr]
+  connect_bd_net -net phy_crs_dv_0_1  [get_bd_ports ETH_CRSDV] \
+  [get_bd_pins util_mii_to_rmii_0/phy_crs_dv]
+  connect_bd_net -net phy_rx_er_0_1  [get_bd_ports ETH_RXERR] \
+  [get_bd_pins util_mii_to_rmii_0/phy_rx_er]
+  connect_bd_net -net phy_rxd_0_1  [get_bd_ports ETH_RXD] \
+  [get_bd_pins util_mii_to_rmii_0/phy_rxd]
   connect_bd_net -net reset_rtl_0_1  [get_bd_ports reset_rtl_0] \
   [get_bd_pins rst_clk_wiz_1_100M/ext_reset_in]
   connect_bd_net -net rst_clk_wiz_1_100M_bus_struct_reset  [get_bd_pins rst_clk_wiz_1_100M/bus_struct_reset] \
@@ -274,9 +397,30 @@ proc create_hier_cell_microblaze_0_local_memory { parentCell nameHier } {
   connect_bd_net -net rst_clk_wiz_1_100M_peripheral_aresetn  [get_bd_pins rst_clk_wiz_1_100M/peripheral_aresetn] \
   [get_bd_pins microblaze_0_axi_periph/aresetn] \
   [get_bd_pins microblaze_0_axi_intc/s_axi_aresetn] \
-  [get_bd_pins axi_uartlite_0/s_axi_aresetn]
+  [get_bd_pins axi_uartlite_0/s_axi_aresetn] \
+  [get_bd_pins axi_ethernetlite_0/s_axi_aresetn] \
+  [get_bd_pins util_mii_to_rmii_0/reset_n]
+  connect_bd_net -net util_mii_to_rmii_0_mii_col  [get_bd_pins util_mii_to_rmii_0/mii_col] \
+  [get_bd_pins axi_ethernetlite_0/phy_col]
+  connect_bd_net -net util_mii_to_rmii_0_mii_crs  [get_bd_pins util_mii_to_rmii_0/mii_crs] \
+  [get_bd_pins axi_ethernetlite_0/phy_crs]
+  connect_bd_net -net util_mii_to_rmii_0_mii_rx_clk  [get_bd_pins util_mii_to_rmii_0/mii_rx_clk] \
+  [get_bd_pins axi_ethernetlite_0/phy_rx_clk]
+  connect_bd_net -net util_mii_to_rmii_0_mii_rx_dv  [get_bd_pins util_mii_to_rmii_0/mii_rx_dv] \
+  [get_bd_pins axi_ethernetlite_0/phy_dv]
+  connect_bd_net -net util_mii_to_rmii_0_mii_rx_er  [get_bd_pins util_mii_to_rmii_0/mii_rx_er] \
+  [get_bd_pins axi_ethernetlite_0/phy_rx_er]
+  connect_bd_net -net util_mii_to_rmii_0_mii_rxd  [get_bd_pins util_mii_to_rmii_0/mii_rxd] \
+  [get_bd_pins axi_ethernetlite_0/phy_rx_data]
+  connect_bd_net -net util_mii_to_rmii_0_mii_tx_clk  [get_bd_pins util_mii_to_rmii_0/mii_tx_clk] \
+  [get_bd_pins axi_ethernetlite_0/phy_tx_clk]
+  connect_bd_net -net util_mii_to_rmii_0_rmii_tx_en  [get_bd_pins util_mii_to_rmii_0/rmii_tx_en] \
+  [get_bd_ports ETH_TXEN]
+  connect_bd_net -net util_mii_to_rmii_0_rmii_txd  [get_bd_pins util_mii_to_rmii_0/rmii_txd] \
+  [get_bd_ports ETH_TXD]
 
   # Create address segments
+  assign_bd_address -offset 0x40E00000 -range 0x00010000 -target_address_space [get_bd_addr_spaces microblaze_0/Data] [get_bd_addr_segs axi_ethernetlite_0/S_AXI/Reg] -force
   assign_bd_address -offset 0x40600000 -range 0x00010000 -target_address_space [get_bd_addr_spaces microblaze_0/Data] [get_bd_addr_segs axi_uartlite_0/S_AXI/Reg] -force
   assign_bd_address -offset 0x00000000 -range 0x00020000 -target_address_space [get_bd_addr_spaces microblaze_0/Data] [get_bd_addr_segs microblaze_0_local_memory/dlmb_bram_if_cntlr/SLMB/Mem] -force
   assign_bd_address -offset 0x41200000 -range 0x00010000 -target_address_space [get_bd_addr_spaces microblaze_0/Data] [get_bd_addr_segs microblaze_0_axi_intc/S_AXI/Reg] -force
