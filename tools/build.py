@@ -1,16 +1,24 @@
 #!/usr/bin/env python3
 """Small, standard-library-only build entry point. All outputs live in build/."""
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
+from zipfile import BadZipFile, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
+APP = os.environ.get("APP", "hello_microblaze")
 BUILD = ROOT / "build"
+if APP == "axi_diag":
+    BUILD = BUILD / APP
 BIT = BUILD / "hardware/artix7_cnn.runs/impl_1/design_1_wrapper.bit"
 XSA = BUILD / "export/design_1_wrapper.xsa"
+ELF = BUILD / "firmware" / f"{APP}.elf"
+RECEIPT = ELF.with_suffix(".inputs.json")
 
 
 def fail(message):
@@ -18,9 +26,9 @@ def fail(message):
 
 
 def safe_build():
-    if BUILD.is_symlink() or BUILD.resolve() != ROOT / "build":
+    if BUILD.resolve() != BUILD:
         fail("Refusing symlinked build directory")
-    BUILD.mkdir(exist_ok=True)
+    BUILD.mkdir(parents=True, exist_ok=True)
 
 
 def remove_tree(path):
@@ -69,13 +77,33 @@ def fingerprint():
     return digest.hexdigest()
 
 
+def file_hash(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def verify_handoff():
+    with ZipFile(XSA) as archive:
+        if hashlib.sha256(archive.read(BIT.name)).hexdigest() != file_hash(BIT):
+            fail("The XSA contains a different bitstream from impl_1")
+        hwh = ET.fromstring(archive.read("design_1.hwh"))
+    cpu_map = hwh.findall(".//MODULE[@INSTANCE='microblaze_0']/MEMORYMAP/MEMRANGE")
+    ranges = {s.get("INSTANCE"): (int(s.get("BASEVALUE"), 0), int(s.get("HIGHVALUE"), 0))
+              for s in cpu_map if s.get("MASTERBUSINTERFACE") == "M_AXI_DP"
+              and s.get("IS_DATA") == "TRUE"}
+    for instance, base in (("axi_uartlite_0", 0x40600000), ("axi_ethernetlite_0", 0x40E00000),
+                           ("microblaze_0_axi_intc", 0x41200000)):
+        if ranges.get(instance) != (base, base + 0xffff):
+            fail(f"XSA lacks the expected microblaze_0/M_AXI_DP mapping for {instance}")
+
+
 def hardware(project_only=False):
     tool("VIVADO")
     safe_build()
     stamp = BUILD / "hardware.inputs"
     built = BUILD / "hardware.success"
     signature = fingerprint()
-    if project_only or not stamp.exists() or stamp.read_text() != signature or not BIT.exists() or not built.exists():
+    if (project_only or not stamp.exists() or stamp.read_text() != signature
+            or not BIT.is_file() or not built.is_file() or built.read_text() != file_hash(BIT)):
         remove_tree(BUILD / "hardware")
         for marker in [stamp, built]:
             marker.unlink(missing_ok=True)
@@ -84,7 +112,7 @@ def hardware(project_only=False):
             if not BIT.is_file():
                 fail("Vivado exited without producing the expected bitstream")
             stamp.write_text(signature)
-            built.write_text("Synthesis, implementation and setup/hold checks passed.\n")
+            built.write_text(file_hash(BIT))
     else:
         print("Hardware inputs unchanged; using validated build.")
 
@@ -94,19 +122,27 @@ def xsa():
     vivado("export_xsa")
     if not XSA.is_file():
         fail("Vivado exited without producing the XSA")
+    verify_handoff()
 
 
 def firmware():
     tool("VITIS")
     xsa()
     remove_tree(BUILD / "vitis")
-    (BUILD / "firmware/hello_microblaze.elf").unlink(missing_ok=True)
+    RECEIPT.unlink(missing_ok=True)
+    ELF.unlink(missing_ok=True)
     run([tool("VITIS"), "-s", ROOT / "firmware/scripts/build_firmware.py"], "firmware.log")
-    if not (BUILD / "firmware/hello_microblaze.elf").is_file():
-        fail("Vitis exited without producing a firmware ELF. See build/firmware.log")
+    if not ELF.is_file():
+        fail(f"Vitis exited without producing {ELF}. See {BUILD / 'firmware.log'}")
+    platform = BUILD / "vitis/nexys_a7_platform/export/nexys_a7_platform/hw"
+    if file_hash(platform / XSA.name) != file_hash(XSA):
+        fail("The Vitis platform was built from a different XSA")
+    RECEIPT.write_text(json.dumps({"xsa": file_hash(XSA), "elf": file_hash(ELF)}) + "\n")
 
 
 def main():
+    if APP not in ("hello_microblaze", "axi_diag"):
+        fail("APP must be hello_microblaze or axi_diag")
     if len(sys.argv) != 2:
         fail("Usage: tools/build.py project|hardware|xsa|firmware|download|clean")
     action = sys.argv[1]
@@ -121,10 +157,12 @@ def main():
     elif action == "firmware":
         firmware()
     elif action == "download":
-        elf = BUILD / "firmware/hello_microblaze.elf"
-        if not BIT.is_file() or not elf.is_file():
-            fail("Run make firmware first; both bitstream and ELF are required")
-        run([tool("XSDB"), ROOT / "firmware/scripts/download.tcl", BIT, elf], "download.log")
+        if not all(p.is_file() for p in (BIT, XSA, ELF, RECEIPT)):
+            fail(f"Run make firmware APP={APP} first to build a matched bitstream and ELF")
+        verify_handoff()
+        if json.loads(RECEIPT.read_text()) != {"xsa": file_hash(XSA), "elf": file_hash(ELF)}:
+            fail(f"XSA or ELF changed since the platform build. Run make firmware APP={APP}")
+        run([tool("XSDB"), ROOT / "firmware/scripts/download.tcl", BIT, ELF], "download.log")
     else:
         fail(f"Unknown target: {action}")
 
@@ -132,6 +170,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+    except (RuntimeError, OSError, subprocess.SubprocessError, BadZipFile, KeyError,
+            ValueError, ET.ParseError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         sys.exit(1)

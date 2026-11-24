@@ -4,13 +4,15 @@ VIVADO ?= vivado
 VITIS ?= vitis
 XSDB ?= xsdb
 JOBS ?= 4
-export VIVADO VITIS XSDB JOBS
+APP ?= hello_microblaze
+export VIVADO VITIS XSDB JOBS APP
 
 .PHONY: help project hardware xsa firmware download clean
 help:
 	@echo 'Standalone QSPI: boot, boot-hardware, boot-test, boot-board-test, flash-program, flash-verify, flash-boot'
 	@echo 'project: recreate/validate BD; hardware: build bitstream; xsa: export hardware'
 	@echo 'firmware: build standalone platform/app; download: program board and run ELF'
+	@echo 'APP=axi_diag: build or download the AXI probe in its own build/axi_diag tree'
 	@echo 'clean: delete only this repository build directory'
 	@echo 'Overrides: VIVADO=/path/to/vivado VITIS=/path/to/vitis XSDB=/path/to/xsdb JOBS=4'
 project hardware xsa firmware download clean:

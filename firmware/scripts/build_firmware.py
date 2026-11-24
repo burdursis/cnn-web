@@ -1,11 +1,17 @@
 """Run with Vitis 2025.2: vitis -s firmware/scripts/build_firmware.py."""
 from pathlib import Path
+import os
 import shutil
 import signal
 import vitis
 
 root = Path(__file__).resolve().parents[2]
+app_name = os.environ.get("APP", "hello_microblaze")
+if app_name not in ("hello_microblaze", "axi_diag"):
+    raise RuntimeError("Unknown firmware application: " + app_name)
 build = root / "build"
+if app_name == "axi_diag":
+    build = build / app_name
 workspace = build / "vitis"
 xsa = build / "export/design_1_wrapper.xsa"
 if build.is_symlink() or workspace.is_symlink():
@@ -36,15 +42,18 @@ try:
     xpfm = workspace / "nexys_a7_platform/export/nexys_a7_platform/nexys_a7_platform.xpfm"
     if not xpfm.is_file():
         raise RuntimeError("Platform build did not produce an XPFM")
-    app = client.create_app_component(name="hello_microblaze", platform=str(xpfm),
+    app = client.create_app_component(name=app_name, platform=str(xpfm),
                                       domain="standalone_microblaze_0")
-    app.import_files(from_loc=str(root / "firmware/apps/hello_microblaze/src"),
+    if app_name == "axi_diag":
+        app.import_files(from_loc=str(root / "firmware/apps/hello_microblaze/src"),
+                         files=["lscript.ld"], dest_dir_in_cmp="src")
+    app.import_files(from_loc=str(root / "firmware/apps" / app_name / "src"),
                      dest_dir_in_cmp="src")
     print("Application build status:", app.build(), flush=True)
-    elfs = list((workspace / "hello_microblaze/build").rglob("hello_microblaze.elf"))
+    elfs = list((workspace / app_name / "build").rglob(app_name + ".elf"))
     if len(elfs) != 1:
         raise RuntimeError(f"Expected one built ELF, found {elfs}")
     (build / "firmware").mkdir(exist_ok=True)
-    shutil.copy2(elfs[0], build / "firmware/hello_microblaze.elf")
+    shutil.copy2(elfs[0], build / "firmware" / elfs[0].name)
 finally:
     vitis.dispose()
