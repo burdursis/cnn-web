@@ -1,0 +1,4 @@
+MEMORY { ram (rwx) : ORIGIN = 0x80000000, LENGTH = 128M }
+_HEAP_SIZE = 1M;
+_STACK_SIZE = 64K;
+INCLUDE sections.ld

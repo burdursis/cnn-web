@@ -1,5 +1,18 @@
 # Artix-7 CNN development platform
 
+## Standalone QSPI boot
+
+The Nexys A7-100T boot target builds the BRAM loader, DDR2 lwIP firmware and a
+combined 16 MiB flash programming image. Run `make boot` with `AMD_ROOT` set to
+the Vivado/Vitis 2025.2 installation. The latest validated build is
+`build/boot/current/nexys_a7.mcs`. See the [build and provisioning instructions](docs/boot_architecture.md),
+[flash layout](docs/flash_layout.md), and [board test results](docs/boot_test_plan.md).
+For a normal power-up, set JP1 to SPI Flash. If a development PC is attached,
+disconnect any active Vivado Hardware Manager session. The DDR application
+answers ping at `192.168.1.50`.
+
+## Earlier UART bring-up project
+
 Reproducible source repository for the existing Nexys A7-100T MicroBlaze UART
 system. The current application prints `MicroBlaze started!` followed by an
 incrementing counter once per second. Ethernet, lwIP, CNN inference and the

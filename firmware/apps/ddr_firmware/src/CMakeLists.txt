@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.16)
+project(ddr_firmware LANGUAGES C ASM)
+set(APP_SOURCES main.c)
+set(APP_LIBRARIES lwip220)
+include(application.cmake)
