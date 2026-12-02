@@ -7,7 +7,8 @@ WEB = Path(__file__).resolve().parents[1] / "firmware/apps/ddr_firmware/src/web"
 FILES = (("index.html", "/", "text/html; charset=utf-8"),
          ("style.css", "/style.css", "text/css; charset=utf-8"),
          ("preprocess.js", "/preprocess.js", "text/javascript; charset=utf-8"),
-         ("app.js", "/app.js", "text/javascript; charset=utf-8"))
+         ("app.js", "/app.js", "text/javascript; charset=utf-8"),
+         ("examples.json", "/examples.json", "application/json"))
 
 
 def generate():

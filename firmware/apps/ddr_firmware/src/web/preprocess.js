@@ -5,7 +5,7 @@
  * Output bytes are the exact unnormalized NHWC uint8 tensor (scale=1/255). */
 (function (root) {
   'use strict';
-  function tensor(rgba, width, height, upload) {
+  function tensor(rgba, width, height, upload, preserve28 = false) {
     if (width < 1 || height < 1 || width * height > 16000000 || rgba.length !== width * height * 4)
       throw new Error('Unsupported image dimensions');
     const gray = new Float32Array(width * height);
@@ -16,6 +16,7 @@
       if (x === 0 || y === 0 || x === width - 1 || y === height - 1) { border += gray[i]; count++; }
     }
     if (upload && border / count >= 128) for (let i = 0; i < gray.length; i++) gray[i] = 255 - gray[i];
+    if (preserve28 && width === 28 && height === 28) return Uint8Array.from(gray, v => Math.round(v));
     let x0 = width, y0 = height, x1 = -1, y1 = -1;
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (gray[y * width + x] > 20) {
       x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);

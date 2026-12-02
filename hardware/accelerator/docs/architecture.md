@@ -1,13 +1,10 @@
 # Bounded neural accelerator proposal — ABI 1.1
 
-**Design only. No accelerator RTL or hardware support is implemented.** A later
-approval/build must assign addresses, wire interrupts, measure resources and
-validate timing. Existing Ethernet/DDR/QSPI connections must be preserved.
-
-The [implementation plan](implementation_plan.md) now targets the pinned
-pretrained LeNet-5 import and **64 INT8 MACs**. Asset import and audit are complete;
-C reference, runtime/UI integration and accelerator implementation remain future
-milestones. No training or parameter rescaling is planned.
+**Future DMA/descriptor design. This ABI is not implemented.** The running
+bring-up implementation has a distinct [ABI 0.1 PIO interface](bringup.md),
+64 MACs, bounded 8x8x256 GEMM and CPU packing/epilogues. It reuses the pinned
+pretrained model unchanged. The larger bounds, DMA, interrupts and hardware
+operators in this document are subsequent stages.
 
 ## Data path and integration
 
@@ -97,7 +94,8 @@ layout and overflow equivalence with the source's 24/27-bit arithmetic.
 
 ## Coherency, ownership and test gates
 
-Current MicroBlaze caches are disabled and EthernetLite uses MMIO copies. Future
+The bring-up MicroBlaze instruction cache is enabled; its data cache remains
+disabled and EthernetLite uses MMIO copies. Future
 cache-enabled systems must allocate descriptors/buffers aligned to the actual
 cache line and prevent unrelated data sharing output cache lines. Before submit:
 flush descriptors, activations and weights, flush/invalidate output, then a

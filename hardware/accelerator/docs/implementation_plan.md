@@ -1,9 +1,19 @@
 # Pretrained LeNet-5 on a reusable 64-MAC accelerator
 
-Updated 2 December 2026. This turn covers **plan update and asset import/audit**,
-as selected by the user. Production C inference, browser integration, accelerator
-RTL and board deployment are subsequent implementation milestones. The working
-DDR2/Ethernet/lwIP/HTTP/boot application is unchanged.
+Updated 2 December 2026. The initial plan/import audit is complete. The user
+then requested direct FPGA execution. A generic 64-MAC PIO core, cooperative
+MicroBlaze adapter, signed-logit API and authentic browser presets are now
+implemented. See [current bring-up interface and validation](bringup.md).
+The baseline boot/HTTP build remains available; accelerator hardware has its own
+isolated build and matched BSP. Hardware acceptance is recorded separately from
+the host numerical audit.
+
+The fastest-demo sequence now uses a **host-only C/MMIO reference**, then actual
+FPGA MAC execution with CPU epilogues. A production CPU CNN fallback is deferred.
+The **implemented ABI is 0.1 PIO**, with M,N<=8 and K<=256. The DMA/descriptor
+ABI 1.1, seven-command lowering and memory plan below remain future proposals;
+they are not the implemented register contract. PIO uses 116 tile invocations
+and 9,644 core cycles/image, including operand pipeline cycles.
 
 ## Fixed source and rules
 
@@ -104,7 +114,7 @@ UI convenience, but must not change preset/test input bytes or be described as
 part of the original training preprocessing. Preview the exact raw bytes sent
 and, when needed, their Q1.7 conversion.
 
-## Audit completed in this turn
+## Initial import audit
 
 `tools/mnist_assets.py` checked all 1,041 copied files against the pinned Git
 objects and recorded SHA-256 for source files and parsed memory bytes. All ten
@@ -121,13 +131,13 @@ All 256 possible raw input values also matched the float32 input quantizer.
 The same upstream-function audit produced **982/1,000**, per digit
 `[99,98,100,99,97,97,97,97,99,99]`, on the pinned bulk inputs.
 
-This verifies import consistency. It is **not** a measurement of our unbuilt C
-engine or FPGA. No new RTL simulation, hardware inference, or 10,000-image model
+This verifies import consistency. It is **not** a measurement of our C
+engine or FPGA; their later verification is recorded in [bring-up](bringup.md). No new RTL simulation, hardware inference, or 10,000-image model
 accuracy result is claimed. NumPy was available; TensorFlow, h5py, Icarus and
 Verilator were not installed and were not required for this audit. Vivado xsim
 or a separately provisioned simulator can run the upstream RTL oracle later.
 
-## Implementation milestones, in execution order
+## Original milestones and subsequent demo adjustment
 
 | Milestone | Concrete work | Exit gate |
 |---|---|---|
@@ -139,9 +149,9 @@ or a separately provisioned simulator can run the upstream RTL oracle later.
 | P5 — first end-to-end hardware demo | Execute all five layers' MAC work through generic GEMM; CPU initially packs tensors and performs bias/ASR7/ReLU/pooling | Browser draw/upload/presets yield real results; FPGA and C all 10 logits match on the fixed 1,000 inputs; FPGA accuracy measured separately; health remains responsive; report hybrid placement honestly |
 | P6 — efficient operator offload | Capability-gated ASR requantization, bias, ReLU, max-pool; optional generic Conv2D frontend and later GEMV optimization | Each new operation is bit-exact and resource/timing checked; rerun all model/network tests; no model-specific top-level architecture |
 
-P1/P2 establish a genuine software fallback and correctness oracle quickly;
-P3–P5 deliver hardware inference without first building another entire CNN data
-path. P6 improves throughput after the working hardware demo. Do not delay the
+The original P1/P2 sequence would establish a software fallback and oracle;
+the subsequent direct-FPGA request defers the production CPU CNN backend.
+P3–P5 use PIO first, with the host MMIO emulator as the numerical oracle. P6 improves throughput after the working hardware demo. Do not delay the
 first correct demo for softmax, new training, arbitrary graph import or a fully
 general compiler. Do not describe the P5 hybrid execution as all-operator RTL.
 

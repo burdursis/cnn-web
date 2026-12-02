@@ -61,7 +61,8 @@ def vivado(script, directory, *args):
            directory, script + ".console.log")
 
 
-def check_hardware(hw):
+def check_hardware(hw, instruction_port="M_AXI_IP"):
+    """Keep the boot map invariant; cached variants explicitly select M_AXI_IC."""
     bit = hw / "artix7_cnn.runs/impl_1/design_1_wrapper.bit"
     with ZipFile(hw / "routed.xsa") as routed, ZipFile(hw / "platform.xsa") as platform:
         hwh = routed.read("design_1.hwh")
@@ -80,7 +81,7 @@ def check_hardware(hw):
                            ("microblaze_0_axi_intc", 0x41200000)):
             if (name, "M_AXI_DP", base, base + 65535) not in ranges:
                 raise ValueError(f"missing peripheral {name}")
-        for port in ("M_AXI_DP", "M_AXI_IP"):
+        for port in ("M_AXI_DP", instruction_port):
             if ("mig_7series_0", port, 0x80000000, 0x87ffffff) not in ranges:
                 raise ValueError(f"missing DDR2 path on {port}")
         for port in ("DLMB", "ILMB"):

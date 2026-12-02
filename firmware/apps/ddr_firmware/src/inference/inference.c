@@ -69,6 +69,7 @@ ai_status_t ai_submit(const ai_model_t *m, ai_input_t input, const char *backend
         m->output.byte_size > AI_MAX_OUTPUT_BYTES) return AI_INVALID_INPUT;
     b = ai_select_backend(m, backend);
     if (!b) return AI_UNSUPPORTED;
+    if (b->ready && !b->ready()) return AI_BUSY;
     for (unsigned i = 0; i < AI_MAX_JOBS; ++i) if (jobs[i].state == AI_JOB_FREE) {
         ai_job_t *j = &jobs[i];
         memset(j, 0, sizeof *j);

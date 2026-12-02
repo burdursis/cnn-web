@@ -2,7 +2,8 @@ cmake_minimum_required(VERSION 3.16)
 project(ddr_firmware LANGUAGES C ASM)
 set(APP_SOURCES main.c network/network.c network/http_parser.c network/http_server.c
     api/api_routes.c inference/inference.c inference/model_registry.c
-    inference/cpu_backend.c inference/fpga_backend.c web/web_resources.c)
+    inference/cpu_backend.c inference/fpga_backend.c inference/ai_tile_io.c
+    inference/lenet_weights.c web/web_resources.c)
 set(APP_LIBRARIES lwip220)
 include(application.cmake)
 target_include_directories(ddr_firmware.elf PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")

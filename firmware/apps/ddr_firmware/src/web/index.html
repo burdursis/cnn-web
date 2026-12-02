@@ -10,15 +10,17 @@
 <label for="model">Model</label><select id="model" disabled></select>
 <label for="backend">Backend</label><select id="backend"><option value="auto">Automatic</option><option value="cpu">CPU</option><option value="fpga">FPGA</option></select>
 <p id="model-info" class="muted">Loading model registry…</p>
+<p class="muted">Authentic MNIST test examples · expected label shown</p>
+<div id="examples" class="examples" aria-label="Labeled MNIST test examples"></div>
 <canvas id="draw" width="280" height="280" aria-label="Digit drawing canvas. Use mouse or touch."></canvas>
 <div class="actions"><button id="clear" class="secondary">Clear</button><label class="upload" for="file">Upload image<input id="file" type="file" accept="image/*"></label></div>
-<p class="muted">White ink on black. Uploads are converted and centered automatically.</p>
+<p class="muted">White ink on black. MNIST 28×28 uploads keep pixel positions; other images are centered.</p>
 <button id="predict" disabled>Predict digit <span>↗</span></button></section>
 <section class="panel"><div class="section-title"><h2>02 / Result</h2><span>ON-DEVICE</span></div>
 <div class="preview-row"><canvas id="preview" width="28" height="28" aria-label="Exact pixels sent to the board"></canvas>
 <p class="muted">Exact input preview<br><strong id="bytes">784 bytes · row-major NHWC</strong></p></div>
 <div class="prediction"><span class="muted">Predicted digit</span><strong id="digit">—</strong><span id="latency" class="muted">Waiting for input</span></div>
-<div id="scores" aria-label="Class scores"></div><p id="message" role="status">MNIST requires validated trained weights. The integrity test verifies tensor transfer only.</p>
+<div id="scores" aria-label="Signed class logits"></div><p id="message" role="status">Select a test example or draw a digit. MNIST uses the pretrained Q1.7 model; the integrity test only checks transfer.</p>
 <pre id="diagnostic" hidden></pre></section></div>
 <footer><span>MicroBlaze · lwIP · DDR2</span><span>Trusted local network demo</span></footer>
 </main><script src="/preprocess.js"></script><script src="/app.js"></script></body></html>

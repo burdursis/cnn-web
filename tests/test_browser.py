@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +21,7 @@ window.fetch = async (url, options) => {
   let result, status = 200;
   if (url === '/api/health') result = {network_ready:true};
   else if (url === '/api/models') result = {models:fixtures};
+  else if (url === '/examples.json') result = {examples:[]};
   else if (url.startsWith('/api/infer/')) {
     if (!(options.body instanceof Uint8Array) || options.body.length !== 784 || options.headers['Content-Type'] !== 'application/octet-stream')
       throw new Error('Incorrect binary transfer');
@@ -63,8 +65,7 @@ SMOKE = r"""
     const blob = await new Promise(r => source.toBlob(r));
     const dt = new DataTransfer(); dt.items.add(new File([blob], 'digit.png', {type:'image/png'}));
     document.getElementById('file').files = dt.files;
-    document.getElementById('file').dispatchEvent(new Event('change'));
-    for (let i = 0; i < 30 && !document.getElementById('message').textContent.includes('Image converted'); i++) await wait();
+    await document.getElementById('file').onchange();
     check(document.getElementById('message').textContent.includes('Image converted'), 'file upload conversion: ' + document.getElementById('message').textContent);
     const pixels = document.getElementById('preview').getContext('2d').getImageData(0,0,28,28).data;
     check(pixels.some((v, i) => i % 4 === 0 && v > 0), 'uploaded ink visible');
@@ -101,22 +102,18 @@ def main():
     for name in ("preprocess.js", "app.js"):
         html = html.replace(f'<script src="/{name}"></script>', "<script>" + (WEB / name).read_text() + "</script>")
     html = html.replace("</head>", "<script>" + MOCK + "</script></head>")
-    html = html.replace("</body>", "<script>" + (ROOT / "tests/web/preprocess_tests.js").read_text() + SMOKE + "</script></body>")
+    html = html.replace("</body>", "<script>" + (ROOT / "tests/web/preprocess_tests.js").read_text() + "</script></body>")
     fixture = out / "fixture.html"
     fixture.write_text(html)
-    with tempfile.TemporaryDirectory(prefix="chrome-http-", dir=out) as profile:
-        command = [args.browser, "--headless", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage",
-                   "--no-first-run", "--disable-background-networking", "--no-proxy-server",
-                   "--user-data-dir=" + profile, "--virtual-time-budget=3000", "--dump-dom",
-                   f"--window-size={args.width},1250", "--screenshot=" + str(out / f"ui-{args.width}.png"), fixture.as_uri()]
-        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=45)
+    # Use real browser time: virtual-time budgets race asynchronous Blob/PNG
+    # decoding and can dump the document before image.decode() finishes.
+    command = [sys.executable, ROOT / "tests/test_live_browser.py", "--fixture", "--url", fixture.as_uri(),
+               "--browser", args.browser, "--output", out, "--width", str(args.width)]
+    result = subprocess.run(list(map(str, command)), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=60)
     (out / "browser.log").write_text(result.stderr)
-    (out / "result.html").write_text(result.stdout)
-    if result.returncode or 'data-tests="passed"' not in result.stdout:
-        failure = re.search(r'data-failed="([^"]*)"', result.stdout)
-        raise SystemExit(failure.group(1) if failure else result.stderr[-3000:])
-    report = re.search(r'<pre id="test-report">(.*?)</pre>', result.stdout, re.S)
-    print(report.group(1) if report else "Browser tests passed")
+    if result.returncode:
+        raise SystemExit(result.stderr[-4000:])
+    print(result.stdout.strip())
 
 
 if __name__ == "__main__":

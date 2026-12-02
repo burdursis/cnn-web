@@ -3,6 +3,8 @@ const $ = id => document.getElementById(id);
 const draw = $('draw'), dc = draw.getContext('2d', { willReadFrequently: true });
 const pc = $('preview').getContext('2d');
 let bytes = new Uint8Array(784), models = [], drawing = false, last, busy = false;
+let expectedLabel = null;
+const supportsInput = m => m && ['mnist-u8-v1','mnist-lenet5-u8-q17-v1'].includes(m.preprocessing) && m.input.byte_size === 784;
 function message(text, error = false) { $('message').textContent = text; $('message').classList.toggle('error', error); }
 function resetResult() {
   $('digit').textContent = '—'; $('latency').textContent = 'Waiting for input'; $('diagnostic').hidden = true;
@@ -14,7 +16,7 @@ function preview() {
   for (let i = 0; i < bytes.length; i++) { im.data.set([bytes[i], bytes[i], bytes[i], 255], i * 4); }
   pc.putImageData(im, 0, 0); resetResult();
 }
-function update() { bytes = MnistPreprocess.tensor(dc.getImageData(0, 0, 280, 280).data, 280, 280, false); preview(); }
+function update() { expectedLabel = null; bytes = MnistPreprocess.tensor(dc.getImageData(0, 0, 280, 280).data, 280, 280, false); preview(); }
 function clear() { dc.fillStyle = '#000'; dc.fillRect(0, 0, 280, 280); update(); }
 function pos(e) { const r = draw.getBoundingClientRect(); return [(e.clientX - r.left) * 280 / r.width, (e.clientY - r.top) * 280 / r.height]; }
 draw.addEventListener('pointerdown', e => {
@@ -38,7 +40,9 @@ $('file').onchange = async () => {
     if (image.width * image.height > 16000000) throw new Error('Image exceeds 16 megapixels.');
     const c = document.createElement('canvas'); c.width = image.width; c.height = image.height;
     const ctx = c.getContext('2d'); ctx.drawImage(image, 0, 0);
-    bytes = MnistPreprocess.tensor(ctx.getImageData(0, 0, c.width, c.height).data, c.width, c.height, true);
+    expectedLabel = null;
+    const exact = models.find(m => m.id === $('model').value)?.preprocessing === 'mnist-lenet5-u8-q17-v1';
+    bytes = MnistPreprocess.tensor(ctx.getImageData(0, 0, c.width, c.height).data, c.width, c.height, true, exact);
     preview(); dc.imageSmoothingEnabled = false; dc.drawImage($('preview'), 0, 0, 280, 280);
     message('Image converted. The preview shows the exact 784 bytes ready to send.');
   } catch (e) { message('Could not read image: ' + e.message, true); }
@@ -62,10 +66,9 @@ function selectModel() {
   const m = models.find(m => m.id === $('model').value);
   if (!m) return;
   $('model-info').textContent = m.diagnostic_only ? 'Integrity test only. Returns CRC32 and pixel sum; no digit recognition.' :
-    m.available ? 'Ready for on-device inference.' : 'Trained MNIST weights are unavailable. Predict reports this explicitly.';
+    m.available ? '64-MAC FPGA inference. MicroBlaze handles data transfer, Q1.7 epilogues and pooling.' : 'MNIST accelerator unavailable in this firmware/hardware combination.';
   $('predict').firstChild.textContent = m.diagnostic_only ? 'Test tensor transfer ' : 'Predict digit ';
-  // This first UI supports mnist-u8-v1. Other transport shapes remain usable via REST.
-  $('predict').disabled = busy || m.preprocessing !== 'mnist-u8-v1' || m.input.byte_size !== 784;
+  $('predict').disabled = busy || !supportsInput(m);
   resetResult();
 }
 $('model').onchange = selectModel;
@@ -85,15 +88,19 @@ $('predict').onclick = async () => {
       $('digit').textContent = data.predicted_class;
       const max = Math.max(...data.scores.map(Math.abs), 1e-12);
       document.querySelectorAll('.score').forEach((row, i) => {
-        const v = data.scores[i] || 0; row.querySelector('.bar').style.width = `${Math.max(0, v) / max * 100}%`;
+        const v = data.scores[i] || 0, bar = row.querySelector('.bar');
+        bar.style.width = `${Math.abs(v) / max * 50}%`;
+        bar.style.transform = v < 0 ? 'translateX(-100%)' : '';
         row.querySelector('output').textContent = v.toFixed(3);
-      }); message('Inference completed. Bars show scores relative to the largest magnitude.');
+      });
+      const label = expectedLabel === null ? '' : `MNIST label ${expectedLabel} · predicted ${data.predicted_class}. `;
+      message(label + `Signed Q1.7 logits, not probabilities. ${data.accelerated_macs || 0} MACs on FPGA; ${data.accelerator_cycles || 0} core cycles.`);
     } else throw new Error('Unexpected result schema');
   } catch (e) { message(e.name === 'AbortError' ? 'Request timed out. Check the board and Ethernet link.' : e.message, true); }
   finally {
     busy = false; for (const id of ['clear', 'file', 'model', 'backend']) $(id).disabled = false;
     const m = models.find(m => m.id === $('model').value);
-    $('predict').disabled = !m || m.preprocessing !== 'mnist-u8-v1' || m.input.byte_size !== 784;
+    $('predict').disabled = !supportsInput(m);
   }
 };
 async function health() {
@@ -110,4 +117,22 @@ async function loadModels() {
     $('model').disabled = false; selectModel();
   } catch (e) { message('Cannot load models: ' + e.message + '. Reload after checking the board.', true); }
 }
-clear(); health(); loadModels(); setInterval(health, 10000);
+async function loadExamples() {
+  try {
+    const source = await request('/examples.json');
+    for (const example of source.examples) {
+      const raw = Uint8Array.from(atob(example.pixels), c => c.charCodeAt(0));
+      if (raw.length !== 784) throw new Error('Invalid example size');
+      const button = document.createElement('button'); button.className = 'example secondary';
+      button.textContent = String(example.label); button.title = `Load authentic MNIST test digit ${example.label}`;
+      button.onclick = () => {
+        if (busy) return;
+        bytes = raw.slice(); expectedLabel = example.label; preview();
+        dc.imageSmoothingEnabled = false; dc.drawImage($('preview'), 0, 0, 280, 280);
+        message(`MNIST test label ${example.label}. Original 28×28 pixels are sent without cropping or centering.`);
+      };
+      $('examples').append(button);
+    }
+  } catch (e) { message('Cannot load MNIST examples: ' + e.message, true); }
+}
+clear(); health(); loadModels(); loadExamples(); setInterval(health, 10000);

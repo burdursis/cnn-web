@@ -44,6 +44,7 @@ def main():
     parser.add_argument("--port", type=int, default=80)
     parser.add_argument("--repeat", type=int, default=100)
     parser.add_argument("--report", type=Path)
+    parser.add_argument("--mnist", action="store_true", help="expect the matched AI64 FPGA firmware")
     args = parser.parse_args()
     report = {"host": args.host, "port": args.port, "checks": []}
 
@@ -64,12 +65,12 @@ def main():
     report["health"] = health; check("health JSON, bytewise headers, TCP half-close and clean EOF")
     status, _, body = get("/api/models"); models = json.loads(body)["models"]
     assert status == 200 and {m["id"] for m in models} >= {"mnist", "tensor-diagnostic"}
-    assert next(m for m in models if m["id"] == "mnist")["available"] is False
-    check("model registry and unavailable MNIST advertised honestly")
+    assert next(m for m in models if m["id"] == "mnist")["available"] is args.mnist
+    check("model registry advertises the expected MNIST hardware availability")
     status, _, body = get("/api/models/mnist"); assert status == 200 and json.loads(body)["input"]["byte_size"] == 784
-    for route in ("/", "/style.css", "/preprocess.js", "/app.js"):
+    for route in ("/", "/style.css", "/preprocess.js", "/app.js") + (("/examples.json",) if args.mnist else ()):
         status, _, body = get(route); assert status == 200 and body
-    check("all four embedded browser assets and model metadata")
+    check("embedded browser assets and model metadata")
     status, fields, _ = get("/api/infer/mnist"); assert status == 405 and fields["allow"] == "post"
     req = b"POST /api/health HTTP/1.1\r\nHost: board\r\nContent-Length: 0\r\n\r\n"
     status, fields, _ = exchange(args.host, args.port, req); assert status == 405 and fields["allow"] == "get"
@@ -80,7 +81,7 @@ def main():
     assert status == 200 and result["status"] == "diagnostic_only" and "predicted_class" not in result
     assert result["values"] == [zlib.crc32(payload), sum(payload)]
     report["binary_result"] = result; check("exact 784 binary bytes (independent CRC32/sum), split body and half-close")
-    for model, data, mime, expected in (("mnist", payload, "application/octet-stream", 503),
+    for model, data, mime, expected in ((("mnist?backend=cpu" if args.mnist else "mnist"), payload, "application/octet-stream", 503),
             ("missing", payload, "application/octet-stream", 404),
             ("tensor-diagnostic?backend=fpga", payload, "application/octet-stream", 503),
             ("mnist", payload[:-1], "application/octet-stream", 422),

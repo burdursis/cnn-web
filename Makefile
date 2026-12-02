@@ -10,6 +10,7 @@ export VIVADO VITIS XSDB JOBS APP
 
 .PHONY: help project hardware xsa firmware download clean
 help:
+	@echo 'AI64: accelerator-hardware, accelerator-platform, accelerator-firmware, accelerator-release, accelerator-test, mnist-board-test'
 	@echo 'HTTP: web-assets, http-test, http-lwip-test, http-browser-test, http-board-test; firmware is part of make boot'
 	@echo 'Standalone QSPI: boot, boot-hardware, boot-test, boot-board-test, flash-program, flash-verify, flash-boot'
 	@echo 'project: recreate/validate BD; hardware: build bitstream; xsa: export hardware'
@@ -47,3 +48,22 @@ http-browser-test:
 	@$(PYTHON) tests/test_browser.py
 http-board-test:
 	@$(PYTHON) tools/test_http_board.py
+
+# These stages are isolated from the preserved QSPI build. None programs flash.
+.PHONY: accelerator-hardware accelerator-platform accelerator-firmware accelerator-release accelerator-test mnist-board-test
+accelerator-hardware:
+	@$(PYTHON) tools/accelerator_build.py hardware
+accelerator-platform:
+	@$(PYTHON) tools/accelerator_build.py platform
+accelerator-firmware:
+	@$(PYTHON) tools/export_lenet_assets.py --check
+	@$(PYTHON) tools/embed_web.py --check
+	@$(PYTHON) tools/accelerator_build.py firmware
+accelerator-release:
+	@$(PYTHON) tools/accelerator_build.py release
+accelerator-test:
+	@$(PYTHON) tools/export_lenet_assets.py --check
+	@$(PYTHON) tests/test_lenet_pipeline.py
+	@$(PYTHON) tests/test_ai_tile.py
+mnist-board-test:
+	@$(PYTHON) tools/test_mnist_board.py

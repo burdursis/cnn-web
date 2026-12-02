@@ -26,8 +26,7 @@ The included files comprise:
   README and arithmetic RTL are referenced by URL/hash in the manifest.
 
 The `.txt` format is **label followed by 784 raw uint8 pixels**. These ten
-examples are intended for the browser preset feature in the next implementation
-milestone. Their official test indices are:
+examples are used unchanged by the browser preset feature. Their official test indices are:
 
 | Label | MNIST test index |
 |---|---:|
@@ -52,7 +51,9 @@ NumPy functions with parameters loaded from these exact `.mem` files. It skips
 TensorFlow imports, H5 loading, all exporters and every training/generator entry
 point. It reproduced 6,070/6,070 digit-4 golden bytes and 982/1,000 bulk predictions
 correct. This is **upstream-function import verification**, not accuracy measured
-by our future C reference, MicroBlaze backend or FPGA. Those remain unimplemented.
+by our C reference, MicroBlaze backend or FPGA. See the separate
+[implementation verification](../../hardware/accelerator/docs/bringup.md) for
+those results.
 The source README's claims remain source claims, even though this audit agrees.
 
 ```sh
@@ -67,5 +68,6 @@ python3 tools/mnist_assets.py audit --numeric --mnist-test-dir build/mnist-audit
 The [64-MAC implementation plan](../../hardware/accelerator/docs/implementation_plan.md)
 defines exact arithmetic/layout, portable C and hardware verification gates,
 browser integration, the additive ABI 1.1 floor-shift opcode, and the fastest
-route to a genuine hybrid hardware inference demo. The current working firmware
-still advertises MNIST as unavailable until that implementation is validated.
+route to a genuine hybrid hardware inference demo. The implemented PIO interface
+and matched hardware/firmware build are documented in [bring-up](../../hardware/accelerator/docs/bringup.md).
+Builds against the preserved non-accelerator BSP advertise MNIST unavailable.

@@ -21,6 +21,54 @@ from urllib.request import ProxyHandler, build_opener
 
 from test_browser import ROOT, SMOKE
 
+MNIST_SMOKE = r"""
+(async () => {
+  const wait = () => new Promise(r => setTimeout(r, 40));
+  const check = (v,s) => { if(!v) throw new Error(s); };
+  window.__mnistResponses = [];
+  const originalFetch = window.fetch;
+  window.fetch = async (...args) => {
+    const response = await originalFetch(...args);
+    if(String(args[0]).startsWith('/api/infer/mnist')) window.__mnistResponses.push(await response.clone().json());
+    return response;
+  };
+  const predict = async expected => {
+    document.getElementById('predict').click();
+    for(let i=0;i<300 && document.getElementById('predict').disabled;i++) await wait();
+    check(!document.getElementById('predict').disabled,'prediction timeout');
+    const result=window.__mnistResponses.at(-1);
+    check(result?.backend==='fpga' && result.accelerated_macs===281640 && result.accelerator_cycles===9644,'real FPGA execution counters');
+    check(JSON.stringify(result.values)===JSON.stringify(expected),'exact signed logits');
+    check(document.getElementById('digit').textContent===String(result.predicted_class),'digit display');
+  };
+  try {
+    for(let i=0;i<100 && document.querySelectorAll('#examples button').length!==10;i++) await wait();
+    check(document.querySelectorAll('#examples button').length===10,'ten authentic presets');
+    document.getElementById('model').value='mnist';document.getElementById('model').dispatchEvent(new Event('change'));
+    document.getElementById('backend').value='fpga';
+    await predict(window.__expectedDrawLogits);
+    for(let digit=0;digit<10;digit++) {
+      document.querySelectorAll('#examples button')[digit].click();
+      const preview=document.getElementById('preview').getContext('2d').getImageData(0,0,28,28).data;
+      check(window.__expectedRaw[digit].every((v,i)=>preview[i*4]===v),'exact authentic preset pixels');
+      await predict(window.__expectedLogits[digit]);
+    }
+    // Actual PNG decode/upload of the authentic digit-4 pixels, at native 28x28.
+    document.querySelectorAll('#examples button')[4].click();
+    const canvas=document.getElementById('preview');
+    const blob=await new Promise(r=>canvas.toBlob(r));
+    const transfer=new DataTransfer();transfer.items.add(new File([blob],'mnist-4.png',{type:'image/png'}));
+    document.getElementById('file').files=transfer.files;document.getElementById('file').dispatchEvent(new Event('change'));
+    for(let i=0;i<100 && !document.getElementById('message').textContent.includes('Image converted');i++) await wait();
+    check(document.getElementById('message').textContent.includes('Image converted'),'native PNG upload');
+    await predict(window.__expectedLogits[4]);
+    document.documentElement.dataset.tests='passed';
+    const report=document.createElement('pre');report.id='test-report';
+    report.textContent='Live FPGA browser: real drawing, 10 authentic MNIST presets, exact logits and native PNG upload passed';document.body.append(report);
+  } catch(e) {document.documentElement.dataset.tests='failed';document.documentElement.dataset.failed=e.stack||e.message;}
+})();
+"""
+
 
 class CDP:
     def __init__(self, url):
@@ -100,10 +148,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", default="http://192.168.1.50")
     parser.add_argument("--browser", default=shutil.which("google-chrome") or shutil.which("chromium"))
+    parser.add_argument("--mnist", action="store_true", help="Validate the real AI64 model instead of unavailable-model behavior")
+    parser.add_argument("--fixture", action="store_true", help="Offline file fixture, with no FPGA requests")
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--width", type=int, default=1120)
     args = parser.parse_args()
     if not args.browser:
         raise SystemExit("Chrome/Chromium required for this development test")
-    out = ROOT / "build/http-live-browser"
+    out = args.output.resolve() if args.output else ROOT / "build/http-live-browser"
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="profile-", dir=out, ignore_cleanup_errors=True) as profile:
         with (out / "chrome.log").open("w") as log:
@@ -125,7 +177,7 @@ def main():
                 page = next(p for p in pages if p["type"] == "page")
                 cdp = CDP(page["webSocketDebuggerUrl"])
                 cdp.call("Page.enable")
-                cdp.call("Emulation.setDeviceMetricsOverride", width=1120, height=1100, deviceScaleFactor=1, mobile=False)
+                cdp.call("Emulation.setDeviceMetricsOverride", width=args.width, height=1100, deviceScaleFactor=1, mobile=False)
                 cdp.call("Page.navigate", url=args.url)
                 deadline = time.monotonic() + 20
                 ready = False
@@ -149,21 +201,32 @@ def main():
                 cdp.call("Input.dispatchTouchEvent", type="touchMove", touchPoints=[{"x": x + 40, "y": y + 80, "id": 1}])
                 cdp.call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
                 assert cdp.evaluate(ink), "Touch drawing"
-                cdp.evaluate("document.getElementById('clear').click()")
+                if not args.mnist:
+                    cdp.evaluate("document.getElementById('clear').click()")
                 cdp.call("Emulation.setTouchEmulationEnabled", enabled=False)
-                script = (ROOT / "tests/web/preprocess_tests.js").read_text() + "\n" + SMOKE
+                if args.mnist:
+                    import numpy as np
+                    from test_lenet_pipeline import oracle
+                    raw = [list(map(int,(ROOT/f"models/mnist_lenet5/upstream/sim/cnn/test_images/test_image_{d}.txt").read_text().split()))[1:] for d in range(10)]
+                    expected=oracle(np.asarray(raw,dtype=np.uint8)).astype(int).tolist()
+                    drawn=cdp.evaluate("Array.from(document.getElementById('preview').getContext('2d').getImageData(0,0,28,28).data).filter((v,i)=>i%4===0)")
+                    draw_expected=oracle(np.asarray([drawn],dtype=np.uint8)).astype(int).tolist()[0]
+                    script="window.__expectedDrawLogits="+json.dumps(draw_expected)+";window.__expectedRaw="+json.dumps(raw)+";window.__expectedLogits="+json.dumps(expected)+";"+MNIST_SMOKE
+                else:
+                    script = (ROOT / "tests/web/preprocess_tests.js").read_text() + "\n" + SMOKE
                 cdp.evaluate(script, await_promise=True)
                 result = cdp.evaluate("({status:document.documentElement.dataset.tests,error:document.documentElement.dataset.failed,report:document.getElementById('test-report')?.textContent,overflow:document.documentElement.scrollWidth>innerWidth})")
                 (out / "results.json").write_text(json.dumps(result, indent=2) + "\n")
+                (out / "result.html").write_text(cdp.evaluate("document.documentElement.outerHTML"))
                 assert result["status"] == "passed", result
                 assert result["overflow"] is False
                 print(result["report"])
-                for width in (1120, 390):
+                for width in ((args.width,) if args.fixture else (1120, 390)):
                     cdp.call("Emulation.setDeviceMetricsOverride", width=width, height=1100, deviceScaleFactor=1, mobile=False)
                     assert not cdp.evaluate("document.documentElement.scrollWidth>innerWidth"), f"Overflow at {width}"
                     shot = cdp.call("Page.captureScreenshot", format="png", captureBeyondViewport=True)
                     (out / f"board-{width}.png").write_bytes(base64.b64decode(shot["data"]))
-                print("Live browser: mouse/touch, real MNIST error, diagnostic POST, image CRC, file upload and responsive layouts passed")
+                print(("Offline fixture" if args.fixture else "Live browser") + ": mouse/touch, inference/upload and responsive layouts passed")
             finally:
                 if cdp:
                     cdp.socket.close()

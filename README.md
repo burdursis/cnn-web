@@ -7,21 +7,37 @@ The DDR application now serves an offline drawing/upload UI at
 lwIP RAW TCP. `make boot` includes this application in the existing QSPI image;
 the original BRAM UART target and bootloader interfaces are preserved.
 
-Pretrained Q1.7 LeNet-5 weights and authentic MNIST examples are now imported and
-audited from a pinned mjao1/cnn-fpga revision; see the
-[64-MAC implementation plan](hardware/accelerator/docs/implementation_plan.md) and
-[asset inventory/audit](models/mnist_lenet5/README.md). C/FPGA model execution is
-the next milestone. The current MNIST endpoint reports unavailable; the separate
-**Tensor integrity test** computes a real CRC32/pixel sum and never fabricates a
-digit prediction. The runtime supports cooperative CPU backends and an explicit
-unavailable FPGA backend. Accelerator work is a design proposal only.
+Pretrained Q1.7 LeNet-5 parameters are imported unchanged from a pinned
+mjao1/cnn-fpga revision. Our generic 64-MAC INT8 tile now executes every
+convolution/dense product; MicroBlaze handles packing, quantization, ReLU and
+pooling. The API returns signed logits and the browser offers ten authentic
+labeled MNIST presets. No model was trained or requantized.
 
-See [HTTP build/API/UI instructions](docs/http_server.md),
-[network validation](docs/network_validation.md),
-[runtime and weight integration](docs/inference_architecture.md),
-[acceptance evidence](docs/acceptance_report.md), and the
-[accelerator proposal](hardware/accelerator/docs/architecture.md).
-Run `make http-test`, `make http-lwip-test` (after building the BSP),
+Use the isolated **accelerator build** for MNIST:
+
+```sh
+make accelerator-hardware AMD_ROOT=/path/to/2025.2
+make accelerator-platform AMD_ROOT=/path/to/2025.2
+make accelerator-firmware AMD_ROOT=/path/to/2025.2
+make accelerator-release AMD_ROOT=/path/to/2025.2
+```
+
+See [AI64 build, volatile deployment and verification](hardware/accelerator/docs/bringup.md).
+Its implemented ABI 0.1 uses PIO with bounded 8x8x256 GEMM; the
+[ABI 1.1 DMA architecture](hardware/accelerator/docs/architecture.md) is a later
+proposal. New models reuse the tile through validated software lowering adapters.
+The preserved `make boot` hardware has no tile and continues to report MNIST
+unavailable; **Tensor integrity test** remains a separate CRC32/pixel-sum test.
+
+The production C scheduler/epilogues, with host-only MAC emulation, match all
+6,070 supplied golden values and all 10,000 logits on the fixed 1,000-image
+subset. That is host verification, not a hardware accuracy claim. Actual board
+results and full latency are recorded separately by `tools/test_mnist_board.py`.
+See [asset inventory](models/mnist_lenet5/README.md),
+[implementation plan](hardware/accelerator/docs/implementation_plan.md),
+[HTTP instructions](docs/http_server.md) and [runtime](docs/inference_architecture.md).
+The original [HTTP acceptance report](docs/acceptance_report.md) remains historical
+baseline evidence. Run `make accelerator-test`, `make http-lwip-test`,
 `make http-browser-test` and `make boot-test`.
 
 ## Standalone QSPI boot
@@ -109,8 +125,8 @@ or resume it. Do not let another debugger own the same cable. Check
 
 The original roadmap in [architecture](docs/architecture.md) describes the early
 UART baseline. EthernetLite/RMII, DDR boot and the HTTP/runtime foundation are
-now implemented. Actual trained MNIST inference and an AXI accelerator remain
-future work; see the current instructions and acceptance report above.
+now implemented. Pretrained MNIST inference and the reusable AXI MAC tile are implemented in the
+isolated accelerator build described above; DMA/operator offload remains future work.
 
 The repository contains all inputs needed to rebuild the hardware and firmware.
 The owner has not selected a repository-wide license; see [LICENSE](LICENSE).

@@ -5,7 +5,9 @@ backend. HTTP knows tensor bytes, job ownership and status, not model operators
 or parameters. Routes accept a model ID and optional backend name, validate
 media type, then call ai_submit. Changing backend availability or adding a model
 does not require route changes. Generic output tensors are serialized as JSON
-numeric values; FP32 classification outputs also produce predicted_class/scores.
+numeric values; FP32, INT8 and UINT8 classification outputs also produce predicted_class/scores.
+Quantized scores are dequantized with the output tensor scale/zero point; LeNet
+returns signed logits and explicitly labels their semantics.
 Registry strings are firmware constants and must be JSON-safe (no quotes,
 backslashes or control characters). External model registration is not supported.
 
@@ -23,8 +25,10 @@ shapes, per-channel transport quantization and model upload require a later ABI.
 Each backend advertises availability, input dtype mask, max rank and byte limits,
 then performs model-specific supports checks. An explicit unsupported backend
 does not silently fall back. Auto selects the first compatible available backend.
-The FPGA stub reports unavailable, zero capability mask and AI_UNSUPPORTED; it
-never accesses MMIO because this bitstream has no accelerator.
+The FPGA backend is compiled only when its matched XSA defines the tile base.
+It probes ID/ABI/capabilities before supporting MNIST. Builds against preserved
+non-accelerator hardware advertise MNIST unavailable and emit no MMIO probe.
+A backend admission hook serializes ownership of the physical engine.
 
 Two static jobs move FREE → RUNNING → DONE → FREE. ai_submit borrows immutable
 input and allocates aligned output within the job. Start and step must return
@@ -44,46 +48,37 @@ hardware cannot quiesce within a bounded cancel call, keep buffers quarantined
 and extend job lifecycle before integrating it; never free active DMA storage.
 Backend terminal status likewise guarantees no further memory access.
 
-## Honest initial models
+## Current models
 
-`mnist` describes a planned 1×28×28×1 uint8 input and 1×10 fp32 score output.
-At initial HTTP acceptance no weights or known labeled vectors were available.
-The pinned mjao1 pretrained Q1.7 import is now audited in
-`models/mnist_lenet5`, but its C/FPGA runtime integration is not implemented.
-The current CPU backend deliberately does not support MNIST. A valid request
-returns AI_UNSUPPORTED / HTTP 503. No predictions or synthetic scores are returned.
+`mnist` uses raw UINT8 NHWC [1,28,28,1] input and signed INT8 [1,10] Q1.7 logits.
+Its preprocessing ID is `mnist-lenet5-u8-q17-v1`. The imported parameter bytes
+remain unchanged. All convolution/dense MACs execute on the generic FPGA tile;
+MicroBlaze packs operands and performs bias/ASR7/saturation/ReLU/pooling. The
+CPU backend supports only the separate diagnostic, so explicit `backend=cpu`
+for MNIST returns 503. An older non-accelerator BSP likewise returns 503.
 
-`tensor-diagnostic` is a separate test-only model. It computes IEEE CRC32 and an
-unsigned pixel sum over the exact uploaded bytes, outputs two uint32 values and
-identifies the response as diagnostic_only. These deterministic integrity checks
-are compared independently against Python zlib on host and hardware.
+`tensor-diagnostic` computes IEEE CRC32 and an unsigned pixel sum over uploaded
+bytes, outputs two UINT32 values and labels the response `diagnostic_only`.
+It is verified independently with Python zlib on host and board.
 
-## Integrating validated INT8 weights
+## LeNet integration
 
-The active [pretrained 64-MAC implementation plan](../hardware/accelerator/docs/implementation_plan.md)
-supersedes the earlier request to supply/train a model. Use the imported memory
-bytes unchanged; no training, random parameters, H5 re-export or FC scale sweep.
-The 44,426 parameter bytes, test inputs and goldens have a pinned Git revision
-and hash manifest. The optional upstream-function audit reproduces all digit-4
-goldens and 982/1,000 bulk correctness; this is not yet our implementation's accuracy.
+See [AI64 bring-up](../hardware/accelerator/docs/bringup.md) for the implemented
+ABI 0.1 PIO contract, model mapping, build/deployment and validation commands.
+The [implementation plan](../hardware/accelerator/docs/implementation_plan.md)
+records exact graph/layout/quantization and later DMA/operator stages. No
+training, random parameters, H5 re-export or FC rescaling is used.
 
-Next implement the bit-exact portable C reference and cooperative backend,
-including floor ASR7, full-precision multi-channel sums, output-major weights,
-NHWC flattening and INT8 logits. Extend generic classification postprocessing
-for signed quantized tensors and explicitly replace the old planned FP32-only
-output descriptor. Preserve the public raw uint8 HTTP transport.
-Define the model-specific input conversion as `(127*p+127)/255` and internal
-scale 1/128. Keep raw/transport scale distinct from internal quantization.
-Version the preprocessing ID; do not center/crop authentic preset pixels.
+The host reference runs the same production scheduler and epilogues with only
+the MMIO MAC peripheral emulated. It matches all 6,070 provided intermediate
+golden bytes and all 10,000 output logits for 1,000 authentic fixed inputs.
+Hardware accuracy and latency must come from the separate board report.
+Authentic browser presets send their raw bytes exactly; the adapter alone maps
+pixels with `(127*p+127)/255`. Internal/output scale is 1/128, distinct from the
+raw transport descriptor's 1/255 convention. No preset crop/centering occurs.
 
-After C matches all supplied goldens and the fixed bulk oracle, integrate ten
-authentic labeled examples and CPU inference into the browser. Then execute all
-layer MACs through the reusable 64-MAC GEMM backend, initially with CPU packing/
-epilogues/pooling and honest hybrid placement. Add capability-gated floor-shift
-quantization and pooling hardware next. Compare FPGA logits exactly against C
-on all 1,000 fixed inputs before reporting our hardware accuracy. Follow the
-plan's arena/cancellation, timing/resource and network/boot regression gates.
-
-The working firmware remains at M1–M4. The latest requested turn is limited to
-the plan and asset import/audit; no new C inference engine, browser integration,
-accelerator RTL, MMIO or bitstream change is included in that turn.
+The engine has two 4 KiB activation buffers and synchronous PIO cancellation;
+no DMA can access released HTTP storage. Cooperative work slices are bounded.
+The API reports actual MAC/core-cycle counters and hybrid execution placement.
+Adding a new model requires registry metadata and a validated lowering adapter;
+it does not require replacing the tile with a fixed CNN architecture.

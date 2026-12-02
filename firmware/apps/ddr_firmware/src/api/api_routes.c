@@ -134,6 +134,13 @@ ai_job_t *api_route(const http_request_t *req, api_response_t *res, api_context_
     }
     return NULL;
 }
+static float class_score(const ai_job_t *j, unsigned i)
+{
+    const ai_tensor_desc_t *d = &j->model->output;
+    if (d->dtype == AI_DTYPE_FP32) return j->storage.floats[i];
+    float value = d->dtype == AI_DTYPE_INT8 ? (float)(int8_t)j->storage.bytes[i] : (float)j->storage.bytes[i];
+    return (value - (float)d->zero_point) * d->scale;
+}
 void api_job_response(const ai_job_t *j, api_response_t *res)
 {
     writer_t w;
@@ -160,15 +167,18 @@ void api_job_response(const ai_job_t *j, api_response_t *res)
         }
     }
     append(&w, "]");
-    if (!strcmp(j->model->output_semantics, "classification") && j->model->output.dtype == AI_DTYPE_FP32 &&
-        j->output.size >= 4) {
+    if (!strcmp(j->model->output_semantics, "classification") &&
+        (j->model->output.dtype == AI_DTYPE_FP32 || j->model->output.dtype == AI_DTYPE_INT8 || j->model->output.dtype == AI_DTYPE_UINT8)) {
+        unsigned count = j->output.size / (j->model->output.dtype == AI_DTYPE_FP32 ? 4u : 1u);
         unsigned best = 0;
-        for (unsigned i = 1; i < j->output.size / 4; ++i)
-            if (j->storage.floats[i] > j->storage.floats[best]) best = i;
+        for (unsigned i = 1; i < count; ++i)
+            if (class_score(j, i) > class_score(j, best)) best = i;
         append(&w, ",\"predicted_class\":%u,\"scores\":[", best);
-        for (unsigned i = 0; i < j->output.size / 4; ++i)
-            append(&w, "%s%.9g", i ? "," : "", (double)j->storage.floats[i]);
-        append(&w, "]");
+        for (unsigned i = 0; i < count; ++i)
+            append(&w, "%s%.9g", i ? "," : "", (double)class_score(j, i));
+        append(&w, "],\"score_semantics\":\"logits\"");
     }
+    if (j->execution) append(&w, ",\"execution\":\"%s\",\"accelerator_cycles\":%lu,\"accelerated_macs\":%lu",
+        j->execution, (unsigned long)j->accelerator_cycles, (unsigned long)j->accelerated_macs);
     append(&w, "}"); finish(&w);
 }

@@ -1,10 +1,10 @@
 # Embedded HTTP / inference acceptance — 2 December 2026
 
-This records the original accepted HTTP/diagnostic firmware. A subsequent
-[64-MAC plan and pretrained-asset audit](../hardware/accelerator/docs/implementation_plan.md)
-imports the model/test data without changing that firmware. Its C/FPGA model
-execution and browser presets remain upcoming milestones; this report's hardware
-results apply to the original diagnostic build below.
+This records the original accepted HTTP/diagnostic firmware. Subsequent
+[AI64 implementation and verification](../hardware/accelerator/docs/bringup.md)
+add actual pretrained FPGA inference and authentic browser presets in an isolated
+build. This report's artifact hashes and hardware results apply only to the
+original diagnostic build below.
 
 M1–M4 implemented and tested on the Nexys A7-100T. The device serves
 **http://192.168.1.50** from the final DDR application. MNIST recognition is

@@ -30,4 +30,4 @@ static ai_status_t step(ai_job_t *j)
 }
 static void cancel(ai_job_t *j) { (void)j; }
 const ai_backend_t ai_cpu_backend = { "cpu", 1, 1, AI_MAX_RANK,
-    1u << AI_DTYPE_UINT8, AI_MAX_INPUT_BYTES, AI_MAX_OUTPUT_BYTES, supports, start, step, cancel };
+    1u << AI_DTYPE_UINT8, AI_MAX_INPUT_BYTES, AI_MAX_OUTPUT_BYTES, supports, start, step, cancel, NULL };

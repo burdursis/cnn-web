@@ -1,10 +1,10 @@
 #include "model_registry.h"
 #include <string.h>
-/* Quantization describes the transport tensor, not unvalidated future weights. */
+/* Input describes raw pixel transport; output describes signed Q1.7 logits. */
 static const ai_model_t models[] = {
-    { "mnist", "MNIST (weights unavailable)", "mnist-u8-v1", "NHWC", "classification",
+    { "mnist", "LeNet-5 Q1.7 / 64-MAC FPGA", "mnist-lenet5-u8-q17-v1", "NHWC", "classification",
       { AI_DTYPE_UINT8, 4, {1, 28, 28, 1}, 784, 1.0f / 255.0f, 0 },
-      { AI_DTYPE_FP32, 2, {1, 10, 0, 0}, 40, 1.0f, 0 }, 0 },
+      { AI_DTYPE_INT8, 2, {1, 10, 0, 0}, 10, 1.0f / 128.0f, 0 }, 0 },
     { "tensor-diagnostic", "Tensor integrity test (not inference)", "mnist-u8-v1", "NHWC", "crc32_sum",
       { AI_DTYPE_UINT8, 4, {1, 28, 28, 1}, 784, 1.0f / 255.0f, 0 },
       { AI_DTYPE_UINT32, 1, {2, 0, 0, 0}, 8, 1.0f, 0 }, 1 }

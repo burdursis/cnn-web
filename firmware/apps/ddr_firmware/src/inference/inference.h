@@ -32,6 +32,8 @@ typedef struct ai_job {
     const struct ai_backend *backend;
     ai_input_t input;
     uint32_t started_ms, latency_us, cursor, crc, sum;
+    uint32_t accelerated_macs, accelerator_cycles;
+    const char *execution;
     /* Naturally aligned output storage; owned by the job until release. */
     union { uint32_t words[AI_MAX_OUTPUT_BYTES / 4]; float floats[AI_MAX_OUTPUT_BYTES / 4];
         uint8_t bytes[AI_MAX_OUTPUT_BYTES]; } storage;

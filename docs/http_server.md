@@ -14,7 +14,7 @@ make boot AMD_ROOT=/path/to/2025.2  # builds platform, apps and combined image
 make http-lwip-test                # uses generated BSP's actual TCP core
 make http-browser-test             # offline Chrome/Chromium UI and pixel tests
 python3 tests/test_browser.py --width 390
-python3 tests/test_live_browser.py --url http://192.168.1.50  # running board
+python3 tests/test_live_browser.py --mnist  # running matched AI64 board
 ```
 
 `make boot` builds and packs artifacts; it does not program the device.
@@ -36,6 +36,10 @@ write flash or replace the hardware. A power cycle restores the stored firmware.
 xsdb firmware/scripts/download_http.tcl build/boot/current/ddr_firmware.elf
 python3 tools/test_http_board.py --report build/http-board-results.json
 ```
+
+For the separate matched FPGA inference bitstream/ELF and volatile deployment,
+see [AI64 bring-up](../hardware/accelerator/docs/bringup.md). The preserved
+`make boot` hardware does not include the accelerator.
 
 Open `http://192.168.1.50`. Defaults are /24, gateway 192.168.1.1, port 80,
 MAC 02:12:34:56:78:9a. `network/network.h` groups build-time settings. Override
@@ -103,11 +107,13 @@ model is 404, wrong media type 415, tensor size mismatch 422, unsupported backen
 or unavailable model 503, full scheduler 503, backend deadline 504, backend failure
 500. JSON errors contain a stable `error` string. Method mismatch returns 405.
 
-MNIST currently returns `503 {"error":"unsupported"}` for a valid tensor because
-its trained model has not been integrated into a validated runtime backend. The
-later pinned [LeNet import/64-MAC plan](../hardware/accelerator/docs/implementation_plan.md)
-records audited weights and the implementation milestones. `tensor-diagnostic` returns `status: diagnostic_only`,
-backend, latency, a generic output tensor and `values: [CRC32, pixel_sum]`.
+On the matched AI64 build, MNIST returns the predicted class, ten signed INT8
+`values`, dequantized `scores`, `score_semantics: logits`, backend/latency and
+actual `accelerated_macs: 281640`, `accelerator_cycles: 9644`. Execution placement
+is `fpga-mac-cpu-epilogue-pio`. Explicit MNIST CPU requests and builds against the
+preserved non-accelerator BSP return 503 unsupported. The separate
+`tensor-diagnostic` returns `status: diagnostic_only`, backend, latency, a generic
+output tensor and `values: [CRC32, pixel_sum]`.
 CRC32 is IEEE reflected polynomial 0xedb88320, initial/final XOR 0xffffffff.
 It never returns predicted_class or scores. For the deterministic ramp
 `bytes(i & 255 for i in range(784))`, values are `[3691848934, 98040]`.
@@ -123,7 +129,8 @@ The canvas supports pointer events (mouse/touch), clear, file upload, preview,
 model/backend selection, error messages, latency and classification score bars.
 The integrity model is clearly labeled. No CDN, npm, service or external font.
 
-`web/preprocess.js` defines the candidate **mnist-u8-v1** convention:
+`web/preprocess.js` uses the following drawing/other-image convenience convention
+(the diagnostic model retains preprocessing ID **mnist-u8-v1**):
 
 1. Composite RGBA uploads on white; Rec.601 grayscale (0.299 R + 0.587 G + 0.114 B).
 2. Mean border intensity >=128 identifies light paper and is inverted on upload.
@@ -136,9 +143,11 @@ The integrity model is clearly labeled. No CDN, npm, service or external font.
    bytes. Real-value convention is byte/255; bytes themselves are unnormalized.
 
 This heuristic is for a single digit on a plain background, not arbitrary photos.
-Files are limited to 8 MB / 16 megapixels by the browser application. Training
-compatibility is a future backend validation gate: the trained backend must
-validate this contract against its training/export pipeline or add a new version.
+Files are limited to 8 MB / 16 megapixels by the browser application. The pretrained backend uses **mnist-lenet5-u8-q17-v1**. Authentic presets bypass
+all transformations and send the imported raw pixels exactly. Native 28x28 uploads
+preserve pixel positions after grayscale/polarity handling. The adapter maps
+raw pixels to internal Q1.7 with `(127*p+127)/255`; drawing centering is a UI
+convenience, not a claimed step in the original MNIST training pipeline.
 Pixel tests cover blank inputs, polarity, centering, resizing, grayscale,
 translation, transparency and deterministic byte values. Browser tests also
 exercise actual image decoding and file upload.

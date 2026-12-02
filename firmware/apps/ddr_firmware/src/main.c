@@ -1,5 +1,7 @@
 #include <stdint.h>
 #include "xil_printf.h"
+#include "xparameters.h"
+#include "xil_cache.h"
 #include "network/network.h"
 #include "network/http_server.h"
 #include "inference/inference.h"
@@ -14,6 +16,10 @@ static void halt(const char *reason)
 
 int main(void)
 {
+#if XPAR_MICROBLAZE_USE_ICACHE
+    Xil_ICacheInvalidate();
+    Xil_ICacheEnable();
+#endif
     xil_printf("DDR application entered\r\n");
     if (initialized != 0x75a7d002u || scratch[0] != 0 || scratch[1023] != 0)
         halt("CRT data/BSS");
