@@ -1,6 +1,10 @@
 # Pretrained LeNet-5 on a reusable 64-MAC accelerator
 
-Updated 3 December 2026. The initial plan/import audit is complete. The user
+Updated 3 December 2026. The [local-tensor profile](local_tensors.md) now
+connects MAC C directly to bias/ReLU and keeps all intermediate activations
+in FPGA block RAM. It preserves the imported model and generic MAC core.
+
+The initial plan/import audit is complete. The user
 then requested direct FPGA execution. A generic 64-MAC PIO core, cooperative
 MicroBlaze adapter, signed-logit API and authentic browser presets are now
 implemented. See [current bring-up interface and validation](bringup.md).

@@ -27,8 +27,15 @@ module ai_tile_core (
     (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI RDATA" *) output reg [31:0] s_axi_rdata,
     (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI RRESP" *) output reg [1:0] s_axi_rresp,
     (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI RVALID" *) output reg s_axi_rvalid,
-    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI RREADY" *) input wire s_axi_rready
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI RREADY" *) input wire s_axi_rready,
+    input wire local_lock, input wire local_a_we,
+    input wire [10:0] local_a_addr, input wire [31:0] local_a_data,
+    input wire [3:0] local_a_strobe, input wire [5:0] local_c_index,
+    output reg [31:0] local_c_data, output wire local_busy, output wire local_done,
+    output wire [3:0] local_m, output wire [3:0] local_n, output wire [8:0] local_k
 );
+    // The local tensor controller owns the scratch/result ports while locked.
+    // CPU ABORT remains accepted. C reads are registered to break the 64:1 mux.
     reg aw_pending, w_pending;
     // AXI-Lite address and data channels need not arrive on the same clock cycle.
     reg [15:0] write_address;
@@ -40,10 +47,14 @@ module ai_tile_core (
     reg busy, done, error;
     reg issuing, operand_valid;
     reg [31:0] cycles, error_code;
+    assign local_busy = busy;
+    assign local_done = done;
+    assign local_m = m; assign local_n = n; assign local_k = k;
+
     wire write_commit = aw_pending && w_pending && !s_axi_bvalid;
     wire control_write = write_commit && write_address == 16'h000c && write_strobe == 4'hf;
     wire abort_command = control_write && write_data == 4;
-    wire start_command = control_write && write_data == 1 && !busy && m >= 1 && m <= 8 && n >= 1 && n <= 8 && k >= 1 && k <= 256;
+    wire start_command = control_write && write_data == 1 && !busy && !local_lock && m >= 1 && m <= 8 && n >= 1 && n <= 8 && k >= 1 && k <= 256;
     assign s_axi_awready = !aw_pending && !s_axi_bvalid;
     assign s_axi_wready = !w_pending && !s_axi_bvalid;
     assign s_axi_arready = !s_axi_rvalid;
@@ -65,13 +76,23 @@ module ai_tile_core (
                 if (busy && issuing) begin
                     a_q[row] <= a_value[row]; b_q[row] <= b_value[row];
                 end
-                if (write_commit && !busy && write_address[15:8] == (16'h1000 + row*256) >> 8 && write_address[1:0] == 0)
-                    for (integer lane = 0; lane < 4; lane = lane + 1)
-                        if (write_strobe[lane]) a_mem[row][write_address[7:2]][lane*8 +: 8] <= write_data[lane*8 +: 8];
-                if (write_commit && !busy && write_address[15:8] == (16'h2000 + row*256) >> 8 && write_address[1:0] == 0)
+                if (write_commit && !busy && !local_lock && write_address[15:8] == (16'h2000 + row*256) >> 8 && write_address[1:0] == 0)
                     for (integer lane = 0; lane < 4; lane = lane + 1)
                         if (write_strobe[lane]) b_mem[row][write_address[7:2]][lane*8 +: 8] <= write_data[lane*8 +: 8];
             end
+            // A has one physical write port. Arbitrate its address/data before
+            // the RAM, rather than describing two unrelated procedural writers.
+            wire private_write = resetn && local_a_we && !busy && local_a_addr[10:8] == row;
+            wire public_write = write_commit && !busy && !local_lock &&
+                write_address[15:8] == (16'h1000 + row*256) >> 8 && write_address[1:0] == 0;
+            wire [5:0] a_write_index = private_write ? local_a_addr[7:2] : write_address[7:2];
+            wire [31:0] a_write_data = private_write ? local_a_data : write_data;
+            wire [3:0] a_write_strobe = private_write ? local_a_strobe : write_strobe;
+            always @(posedge clk)
+                if (private_write || public_write)
+                    for (integer lane = 0; lane < 4; lane = lane + 1)
+                        if (a_write_strobe[lane])
+                            a_mem[row][a_write_index][lane*8 +: 8] <= a_write_data[lane*8 +: 8];
             for (column = 0; column < 8; column = column + 1) begin : pe
                 // Each processing element performs signed INT8 multiplication and INT32 accumulation only.
                 // START clears the previous C tile. Masked tail lanes do not accumulate.
@@ -86,6 +107,8 @@ module ai_tile_core (
             end
         end
     endgenerate
+
+    always @(posedge clk) local_c_data <= result[local_c_index];
 
     always @(posedge clk) begin
         if (!resetn) begin
@@ -120,7 +143,7 @@ module ai_tile_core (
                 else if (control_write && write_data == 4) begin
                     busy <= 0; done <= 0; error <= 0; error_code <= 0;
                     issuing <= 0; operand_valid <= 0;
-                end else if (busy) s_axi_bresp <= 2;
+                end else if (busy || local_lock) s_axi_bresp <= 2;
                 else if (write_address == 16'h000c && write_strobe == 15) begin
                     if (write_data == 2) begin done <= 0; error <= 0; error_code <= 0; end
                     else if (start_command) begin
@@ -153,7 +176,7 @@ module ai_tile_core (
                     16'h0030: s_axi_rdata <= 256;
                     16'h0034: s_axi_rdata <= 4096;
                     default: begin
-                        if (s_axi_araddr >= 16'h3000 && s_axi_araddr < 16'h3100 && !busy)
+                        if (s_axi_araddr >= 16'h3000 && s_axi_araddr < 16'h3100 && !busy && !local_lock)
                             s_axi_rdata <= result[s_axi_araddr[7:2]];
                         else s_axi_rresp <= 2;
                     end

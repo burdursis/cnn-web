@@ -13,8 +13,10 @@ the original BRAM UART target and bootloader interfaces are preserved.
 Pretrained Q1.7 LeNet-5 parameters are imported unchanged from a pinned
 mjao1/cnn-fpga revision. Our generic 64-MAC INT8 tile now executes every
 convolution/dense product. A reusable vector engine performs input conversion,
-bias, floor shift, saturation, ReLU, pooling and signed argmax. MicroBlaze handles
-byte movement and command scheduling. The API returns signed logits and the browser offers ten authentic
+bias, floor shift, saturation, ReLU, pooling and signed argmax. Intermediate
+activations now remain in FPGA block RAM; a private port passes MAC results
+directly into bias/ReLU. MicroBlaze uploads weights/descriptors and schedules
+commands. See [local tensors](hardware/accelerator/docs/local_tensors.md). The API returns signed logits and the browser offers ten authentic
 labeled MNIST presets. No model was trained or requantized.
 
 Use the isolated **accelerator build** for MNIST:
@@ -46,8 +48,10 @@ The production C scheduler, with test-only emulation of both engines, matches al
 subset. That is host verification, not a hardware accuracy claim. Actual board
 results and full latency are recorded separately by `tools/test_mnist_board.py`
 and summarized in [full-offload acceptance](hardware/accelerator/docs/full_offload_acceptance.md).
-The [PIO scheduling optimization](hardware/accelerator/docs/pio_optimization.md)
-reduces measured mean inference from 900 to 478 ms on the same short board test.
+The earlier [PIO optimization](hardware/accelerator/docs/pio_optimization.md)
+reduced mean inference from 900 to 478 ms. The [FPGA-resident tensor profile](hardware/accelerator/docs/local_tensors_acceptance.md)
+measured 228 ms on the same ordered 20-image board test. These short measurements
+are separate from full-subset hardware accuracy.
 See [asset inventory](models/mnist_lenet5/README.md),
 [implementation plan](hardware/accelerator/docs/implementation_plan.md),
 [HTTP instructions](docs/http_server.md) and [runtime](docs/inference_architecture.md).

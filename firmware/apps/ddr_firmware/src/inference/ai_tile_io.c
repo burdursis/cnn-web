@@ -38,8 +38,8 @@ int ai_tile_present(void)
 {
     return ai_tile_read(AI_TILE_ID) == 0x41493634u && ai_tile_read(AI_TILE_ABI) == 1 &&
            ai_tile_read(AI_TILE_CAPABILITIES) == 3 && ai_tile_read(AI_TILE_MAC_COUNT) == 64 &&
-           ai_tile_read(AI_TILE_MAX_K) == 256 && ai_ops_read(AI_OP_ID) == 0x41494f50u &&
-           ai_ops_read(AI_OP_ABI) == 1 && ai_ops_read(AI_OP_CAPABILITIES) == 15;
+           ai_tile_read(AI_TILE_MAX_K) == 256 && ai_ops_read(AI_OP_ID) == 0x4149544du &&
+           ai_ops_read(AI_OP_ABI) == 1 && ai_ops_read(AI_OP_CAPABILITIES) == 31;
 }
 #else
 /* No-peripheral builds remain discoverable as unavailable. These inert access

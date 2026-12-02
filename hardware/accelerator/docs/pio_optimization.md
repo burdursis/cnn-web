@@ -1,4 +1,8 @@
-# Faster PIO scheduling with all numerical operations in FPGA
+# Historical PIO scheduling optimization
+
+The later [FPGA-resident tensor profile](local_tensors_acceptance.md) removes
+CPU intermediate transfers and supersedes this release. Measurements and
+artifact hashes below preserve the earlier baseline.
 
 The first full-offload release spent most of its end-to-end latency transferring
 and arranging bytes. This update optimizes that same MicroBlaze adapter while

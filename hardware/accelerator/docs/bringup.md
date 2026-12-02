@@ -1,4 +1,11 @@
-# AI64 programmed-I/O inference
+# AI64 build and deployment
+
+The current [local-tensor profile](local_tensors.md) keeps intermediate tensors
+in FPGA block RAM and connects MAC C directly to bias/ReLU. It replaces the
+activation-transfer path described below; the build, boot and MAC register
+contracts remain the same. Its tensor ID/ABI/registers and timing are documented
+in that profile. The following operator placement and timing describe the
+previous PIO baseline.
 
 This implementation follows the user's subsequent request to move directly to
 FPGA inference. It uses the pinned pretrained LeNet parameters without training

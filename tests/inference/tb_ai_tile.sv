@@ -8,7 +8,7 @@ module tb_ai_tile;
     reg [31:0] wdata=0; reg [3:0] wstrb=15;
     wire awready,wready,bvalid,arready,rvalid;
     wire [1:0] bresp,rresp; wire [31:0] rdata;
-    ai_tile_axi dut(.clk(clk),.resetn(resetn),
+    ai_tile_axi dut(.local_lock(1'b0),.local_a_we(1'b0),.local_a_addr(11'd0),.local_a_data(32'd0),.local_a_strobe(4'd0),.local_c_index(6'd0),.clk(clk),.resetn(resetn),
         .s_axi_awaddr(awaddr),.s_axi_awprot(3'd0),.s_axi_awvalid(awvalid),.s_axi_awready(awready),
         .s_axi_wdata(wdata),.s_axi_wstrb(wstrb),.s_axi_wvalid(wvalid),.s_axi_wready(wready),
         .s_axi_bresp(bresp),.s_axi_bvalid(bvalid),.s_axi_bready(bready),

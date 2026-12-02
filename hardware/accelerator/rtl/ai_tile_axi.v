@@ -25,9 +25,19 @@ module ai_tile_axi (
     (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI RDATA" *) output wire [31:0] s_axi_rdata,
     (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI RRESP" *) output wire [1:0] s_axi_rresp,
     (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI RVALID" *) output wire s_axi_rvalid,
-    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI RREADY" *) input wire s_axi_rready
+    (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI RREADY" *) input wire s_axi_rready,
+    input wire local_lock, input wire local_a_we,
+    input wire [10:0] local_a_addr, input wire [31:0] local_a_data,
+    input wire [3:0] local_a_strobe, input wire [5:0] local_c_index,
+    output wire [31:0] local_c_data, output wire local_busy, output wire local_done,
+    output wire [3:0] local_m, output wire [3:0] local_n, output wire [8:0] local_k
 );
     ai_tile_core core (
+        .local_lock(local_lock), .local_a_we(local_a_we), .local_a_addr(local_a_addr),
+        .local_a_data(local_a_data), .local_a_strobe(local_a_strobe),
+        .local_c_index(local_c_index), .local_c_data(local_c_data),
+        .local_busy(local_busy), .local_done(local_done),
+        .local_m(local_m), .local_n(local_n), .local_k(local_k),
         .clk(clk),
         .resetn(resetn),
         .s_axi_awaddr(s_axi_awaddr),

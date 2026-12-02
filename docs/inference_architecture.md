@@ -54,8 +54,10 @@ Backend terminal status likewise guarantees no further memory access.
 `mnist` uses raw UINT8 NHWC [1,28,28,1] input and signed INT8 [1,10] Q1.7 logits.
 Its preprocessing ID is `mnist-lenet5-u8-q17-v1`. The imported parameter bytes
 remain unchanged. All convolution/dense MACs execute on the generic FPGA tile;
-The generic vector engine performs raw input conversion, bias/ASR7/saturation,
-ReLU, pooling and signed argmax. MicroBlaze moves bytes and schedules commands. The
+The generic local-tensor engine performs raw input conversion, bias/ASR7/saturation,
+ReLU, pooling and signed argmax. MicroBlaze uploads weights/descriptors and schedules commands. Intermediate
+activations stay in two FPGA block-RAM slots; direct private ports connect
+activation gather to MAC A and MAC C to bias/ReLU. Only final logits are read. The
 CPU backend supports only the separate diagnostic, so explicit `backend=cpu`
 for MNIST returns 503. An older non-accelerator BSP likewise returns 503.
 
@@ -79,8 +81,8 @@ Authentic browser presets send their raw bytes exactly; the FPGA vector engine m
 pixels with `(127*p+127)/255`. Internal/output scale is 1/128, distinct from the
 raw transport descriptor's 1/255 convention. No preset crop/centering occurs.
 
-The engine has two 4 KiB activation buffers and synchronous PIO cancellation;
+The engine has two 4 KiB FPGA-resident activation slots and synchronous PIO cancellation;
 no DMA can access released HTTP storage. Cooperative work slices are bounded.
-The API reports actual MAC/vector cycle counters and `fpga-all-operators-pio` placement.
+The API reports actual MAC/vector cycle counters and `fpga-local-tensors` placement.
 Adding a new model requires registry metadata and a validated lowering adapter;
 it does not require replacing the tile with a fixed CNN architecture.

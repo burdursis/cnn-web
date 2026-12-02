@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare production FPGA scheduling/packing with all imported vectors.
 
-Both MAC and vector peripherals are emulated only in the host test. This is not hardware accuracy.
+Both MAC and local-tensor peripherals are emulated only in the host test. This is not hardware accuracy.
 """
 import argparse
 import ast
@@ -73,7 +73,8 @@ def main():
         assert np.array_equal(actual,expected), np.argwhere(actual!=expected)[:10]
         single = np.array(list(map(int,(assets.MODEL/"upstream/sim/cnn/test_images/test_image_4.txt").read_text().split()))[1:],dtype=np.uint8)
         trace = Path(tmp)/"trace"
-        subprocess.run([executable,trace],input=single.tobytes(),stdout=subprocess.PIPE,check=True,env=env)
+        subprocess.run([executable,trace],input=single.tobytes(),stdout=subprocess.PIPE,check=True,
+            env=dict(env,AI_MMIO_TRACE=str(out/"tensor-replay.txt")))
         data = trace.read_bytes(); cursor=0
         for stage,shape in assets.GOLDENS.items():
             length = int(np.prod(shape)); values=np.frombuffer(data[cursor:cursor+length],dtype=np.int8);cursor+=length
@@ -83,7 +84,7 @@ def main():
         assert cursor==6070==len(data)
         report={"engine":"production C FPGA scheduler with host-only MMIO emulator", "hardware_test":False,
             "golden_values_matched":6070,"bulk_logits_matched":10000,"correct":int(np.count_nonzero(actual.argmax(axis=1)==labels)),
-            "total":1000,"macs_per_image":281640,"mac_cycles_per_image":9644,"operator_cycles_per_image":7223,"total_cycles_per_image":16867}
+            "total":1000,"macs_per_image":281640,"mac_cycles_per_image":9644,"operator_cycles_per_image":172322,"total_cycles_per_image":181966}
         (out/"lenet-host-results.json").write_text(json.dumps(report,indent=2)+"\n")
         print(json.dumps(report))
 

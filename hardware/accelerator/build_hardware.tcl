@@ -12,7 +12,10 @@ add_files -norecurse [glob -directory [file join $root hardware rtl ethernet] *.
 add_files -norecurse [file join $root hardware rtl boot_status.v]
 add_files -norecurse [file join $root hardware accelerator rtl ai_tile_core.sv]
 add_files -norecurse [file join $root hardware accelerator rtl ai_tile_axi.v]
+add_files -norecurse [file join $root hardware accelerator rtl ai_numeric_pkg.sv]
 add_files -norecurse [file join $root hardware accelerator rtl ai_ops_core.sv]
+add_files -norecurse [file join $root hardware accelerator rtl ai_tensor_core.sv]
+add_files -norecurse [file join $root hardware accelerator rtl ai_tensor_axi.v]
 add_files -norecurse [file join $root hardware accelerator rtl ai_ops_axi.v]
 set dest [file join $out artix7_cnn.srcs sources_1 bd]
 file mkdir $dest
@@ -42,10 +45,13 @@ assign_bd_address -target_address_space [get_bd_addr_spaces microblaze_0/Data] -
 exclude_bd_addr_seg -target_address_space [get_bd_addr_spaces microblaze_0/Instruction] $segments
 # Generic vector operators complete the numerical pipeline without a CPU
 # epilogue. They share the existing clock/reset and remain data-only peripherals.
-create_bd_cell -type module -reference ai_ops_axi ai_ops_0
+create_bd_cell -type module -reference ai_tensor_axi ai_ops_0
 connect_bd_intf_net [get_bd_intf_pins microblaze_0_axi_periph/M07_AXI] [get_bd_intf_pins ai_ops_0/S_AXI]
 connect_bd_net [get_bd_pins clk_wiz_1/clk_out1] [get_bd_pins ai_ops_0/clk]
 connect_bd_net [get_bd_pins rst_clk_wiz_1_100M/peripheral_aresetn] [get_bd_pins ai_ops_0/resetn]
+foreach pin {local_lock local_a_we local_a_addr local_a_data local_a_strobe local_c_index local_c_data local_busy local_done local_m local_n local_k} {
+    connect_bd_net [get_bd_pins ai_tile_0/$pin] [get_bd_pins ai_ops_0/$pin]
+}
 set op_segments [get_bd_addr_segs ai_ops_0/S_AXI/*]
 if {[llength $op_segments] != 1} {error "Unexpected operator segments: $op_segments"}
 assign_bd_address -target_address_space [get_bd_addr_spaces microblaze_0/Data] -offset 0x44B10000 -range 64K $op_segments

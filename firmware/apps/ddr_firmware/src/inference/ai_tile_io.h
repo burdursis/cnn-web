@@ -28,9 +28,10 @@ enum { AI_TILE_START = 1, AI_TILE_CLEAR = 2, AI_TILE_ABORT = 4 };
 
 enum { AI_TILE_BUSY = 1, AI_TILE_DONE = 2, AI_TILE_ERROR = 4 };
 
-/* Vector ABI 0.1: reusable numerical operators beside the 64-MAC tile.
- * Input/output bytes are packed little endian. Affine inputs are INT32 words;
- * biases are signed INT8 bytes. MAX4 consumes one four-byte word per output. */
+/* Local tensor ABI 0.1 (AITM): reusable numerical operators beside the 64-MAC tile.
+ * Two 4 KiB activation slots stay in FPGA RAM. AFFINE reads MAC C directly;
+ * GATHER loads MAC A from row bases and reduction offsets. CPU reads final
+ * logits only. Bias bytes and public RAM words are packed little endian. */
 enum {
     AI_OP_ID = 0x00,
     AI_OP_ABI = 0x04,
@@ -42,14 +43,22 @@ enum {
     AI_OP_CONFIG = 0x1c,
     AI_OP_CYCLES = 0x20,
     AI_OP_ARGMAX_INDEX = 0x28,
-    AI_OP_INPUT = 0x1000,
+    AI_OP_SOURCE = 0x30,
+    AI_OP_DESTINATION = 0x34,
+    AI_OP_STRIDE = 0x38,
+    AI_OP_BIAS_BASE = 0x3c,
+    AI_OP_CHANNELS = 0x40,
+    AI_OP_WIDTH = 0x44,
+    AI_OP_ROW_BASE = 0x80,
+    AI_OP_OFFSETS = 0x1000,
     AI_OP_BIAS = 0x2000,
-    AI_OP_OUTPUT = 0x3000
+    AI_OP_ACTIVATION = 0x4000,
+    AI_OP_SLOT_BYTES = 4096
 };
 
 /* AFFINE adds signed bias*2^shift, floors the shift, clamps, then optionally
  * rectifies. Shift occupies config bits 0..4; LeNet always supplies seven. */
-enum { AI_OP_U8_Q17 = 1, AI_OP_AFFINE = 2, AI_OP_MAX4 = 3, AI_OP_ARGMAX = 4 };
+enum { AI_OP_U8_Q17 = 1, AI_OP_AFFINE = 2, AI_OP_POOL = 3, AI_OP_ARGMAX = 4, AI_OP_GATHER = 5 };
 
 enum { AI_OP_RELU = 1u << 8 };
 

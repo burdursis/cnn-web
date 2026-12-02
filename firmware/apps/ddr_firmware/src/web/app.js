@@ -132,7 +132,7 @@ function selectModel() {
   $('model-info').textContent = m.diagnostic_only ?
       'Integrity test only. Returns CRC32 and pixel sum; no digit recognition.' :
       m.available ?
-      'All inference operators run on FPGA. MicroBlaze transfers data and schedules commands.' :
+      'All inference operators and intermediate tensors stay on FPGA. MicroBlaze loads weights and schedules commands.' :
       'MNIST accelerator unavailable in this firmware/hardware combination.';
   $('predict').firstChild.textContent =
       m.diagnostic_only ? 'Test tensor transfer ' : 'Predict digit ';

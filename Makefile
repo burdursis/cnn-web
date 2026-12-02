@@ -71,9 +71,9 @@ accelerator-flash-verify:
 	@BOOT_BUILD_DIR="$(CURDIR)/build/accelerator" tools/program_flash.sh verify
 accelerator-flash-boot:
 	@BOOT_BUILD_DIR="$(CURDIR)/build/accelerator" tools/program_flash.sh boot
+# RTL tests first generate the sanitized host oracle and production MMIO replay.
 accelerator-test:
 	@$(PYTHON) tools/export_lenet_assets.py --check
-	@$(PYTHON) tests/test_lenet_pipeline.py
 	@$(PYTHON) tests/test_ai_tile.py
 mnist-board-test:
 	@$(PYTHON) tools/test_mnist_board.py

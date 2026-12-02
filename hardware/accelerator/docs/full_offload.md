@@ -1,4 +1,8 @@
-# Complete numerical inference offload
+# Historical complete numerical inference offload
+
+The later [local-tensor architecture](local_tensors.md) replaces CPU-mediated
+activation transfers and uses a distinct AITM identity at the same tensor base.
+The AIOP register map and cycle totals below document the earlier profile.
 
 This profile replaces the initial MAC-only hybrid demo. MicroBlaze retains
 HTTP, buffer ownership, tensor addressing, byte transfers and command scheduling.

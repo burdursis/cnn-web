@@ -25,7 +25,9 @@ Firmware paths below are relative to `firmware/apps/ddr_firmware/src/`.
 
 `hardware/accelerator/rtl/ai_tile_core.sv` contains the generic MAC array and
 AXI-Lite interface. `ai_tile_axi.v` is its Vivado block-design wrapper.
-`ai_ops_core.sv` and `ai_ops_axi.v` implement/wrap the generic vector engine.
+`ai_tensor_core.sv` and `ai_tensor_axi.v` implement/wrap local activation RAM
+and the direct MAC epilogue. `ai_numeric_pkg.sv` supplies shared exact integer
+operators; the older `ai_ops_core.sv` remains a regression reference.
 `tools/accelerator_build.py` builds the isolated hardware/BSP/firmware and flash
 package. The original boot build remains available.
 
@@ -46,10 +48,10 @@ flowchart TD
     OPS[FPGA vector engine: input conversion, bias, ASR7, clamp, ReLU, pool, argmax]
     JSON[Signed logits, prediction and timings]
     UI -->|784 raw UINT8 bytes| HTTP --> API --> JOB --> MODEL
-    MODEL -->|AXI-Lite PIO: operands and M/N/K| FPGA
-    FPGA -->|INT32 words copied by adapter| OPS
-    MODEL -->|bytes and operator commands| OPS
-    OPS -->|activation bytes for next layer| MODEL
+    MODEL -->|AXI-Lite PIO: weights and M/N/K| FPGA
+    FPGA -->|private registered C port| OPS
+    MODEL -->|raw input, biases and descriptors| OPS
+    OPS -->|FPGA activation RAM and private gather to A| FPGA
     OPS -->|final logits and hardware class| JSON --> UI
 ```
 
@@ -71,20 +73,18 @@ The 64 MACs form an 8x8 outer-product array. Each clock broadcasts eight A and
 eight B operands. Runtime M/N masks handle tail tiles. The RTL contains no model
 weights, convolution dimensions, class count or fixed CNN layer controller.
 
-MicroBlaze lowers convolution windows into A rows and weights into B columns.
-This version uses programmed I/O (PIO), not DMA. Operand packing and MMIO
-transfers dominate full inference latency; core-active time is much smaller.
+MicroBlaze uploads the raw input once, loads immutable B weights, bias bytes,
+row bases and reduction-offset descriptors, then schedules generic commands.
+The FPGA gathers A from its own activation RAM and passes C directly to the
+affine operator. Pooling and the next layer consume resident activations. The
+CPU reads only the hardware class and ten final logits.
 
-The cooperative adapter transfers raw input to hardware conversion, then packs
-A/B operands, starts each MAC tile, transfers its INT32 results and biases to
-the affine operator, and copies the resulting INT8 activation bytes. After each
-convolution it gathers four bytes per pool output for the hardware MAX4 operator.
-The final logits are submitted to hardware ARGMAX; the API uses that class.
-
-Each data-transfer slice handles at most 16 packed words or accumulator
-transfers, then returns to the network main loop. There are two software job
-slots and one owner of the paired FPGA engines. A second FPGA owner receives
-`busy`. The separate CRC32/pixel-sum CPU diagnostic checks transport integrity.
+Two 4 KiB activation slots live in block RAM, independent of DDR/network
+buffers. The adapter retains bounded 16-word upload slices and synchronous
+abort. There are two software job slots and one owner of the paired engines;
+a second FPGA owner receives `busy`. The separate CRC32/pixel-sum CPU diagnostic
+checks transport integrity. See [the local tensor architecture and register
+map](../hardware/accelerator/docs/local_tensors.md).
 
 ## Model and arithmetic
 
@@ -115,9 +115,9 @@ Native 28x28 uploads retain pixel positions; drawing normalization is a UI
 convenience rather than a claimed step in the original training pipeline.
 
 Each image requires 281,640 MACs and 116 tile commands. Including operand
-pipeline cycles, the MAC core reports 9,644 cycles. The vector engine adds
-7,223 cycles, totaling 16,867 cycles or 168.67 microseconds at 100 MHz.
-This excludes transfers, scheduling and HTTP-request duration.
+pipeline cycles, the MAC core reports 9,644 cycles. The tensor engine adds
+172,322 cycles, totaling 181,966 cycles or 1,819.66 us at 100 MHz, including
+FPGA-internal gather and RAM movement. CPU uploads/scheduling and HTTP are extra.
 
 ### Why FPGA compute time stays constant
 
@@ -136,12 +136,12 @@ change accumulator results, not the number of clocks.
 
 The backend reads each completed MAC/vector command's hardware cycle counter
 and accumulates them separately and together. The browser divides their total
-by the reported 100 MHz clock: `16867 / 100000000 * 1000000 = 168.67 us`.
+by the reported 100 MHz clock: `181966 / 100000000 * 1000000 = 1819.66 us`.
 This remains constant for the fixed graph even though it comes from counter
 reads. PIO transfers, tensor addressing, network traffic and browser scheduling
-are excluded, so inference and total-request times vary. The vector engine's
-123 commands use count+5 cycles each; the detailed breakdown and exact arithmetic
-are in [complete numerical offload](../hardware/accelerator/docs/full_offload.md).
+are excluded, so inference and total-request times vary. The tensor engine's
+236 commands include resident-memory transfers; the detailed breakdown is in
+[local tensors](../hardware/accelerator/docs/local_tensors.md).
 
 ## Platform and boot
 
@@ -151,7 +151,7 @@ are in [complete numerical offload](../hardware/accelerator/docs/full_offload.md
 | BRAM | 128 KiB for loader and interrupt-vector forwarding |
 | DDR2 | 128 MiB at `0x80000000..0x87FFFFFF` |
 | AI64 MAC | Data-only `0x44B00000..0x44B0FFFF`, ABI 0.1 PIO |
-| AIOP vector | Data-only `0x44B10000..0x44B1FFFF`, ABI 0.1 PIO |
+| AITM local tensors | Data-only `0x44B10000..0x44B1FFFF`, ABI 0.1 PIO |
 | Cache | 4 KiB instruction cache over DDR; data cache disabled |
 | Network | Preserved EthernetLite/LAN8720A and lwIP RAW stack |
 | HTTP | Configurable example default: `http://192.168.1.50` |
