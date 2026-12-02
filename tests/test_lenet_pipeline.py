@@ -62,7 +62,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="lenet-host-",dir=out) as tmp:
         executable = Path(tmp)/"pipeline"
         sources = sorted((SRC/"inference").glob("*.c"))
-        command = ["gcc","-std=c11","-Wall","-Wextra","-Werror","-pedantic","-g","-fsanitize=address,undefined",
+        command = ["gcc","-std=c11","-O2","-fno-tree-loop-distribute-patterns",
+            "-Wall","-Wextra","-Werror","-pedantic","-g","-fsanitize=address,undefined",
             "-fno-omit-frame-pointer","-fno-pie","-no-pie","-DAI_TILE_EMULATE","-I"+str(SRC),
             str(ROOT/"tests/inference/fpga_emulator.c"),*map(str,sources),"-o",str(executable)]
         subprocess.run(command,check=True)

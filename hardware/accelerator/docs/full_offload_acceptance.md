@@ -1,6 +1,7 @@
-# Full numerical FPGA offload acceptance
+# Initial full numerical FPGA offload acceptance
 
-Validated snapshot, 3 December 2026 (local date). This profile replaces the historical
+Historical first full-offload snapshot, 3 December 2026 (local date).
+See [the later PIO optimization](pio_optimization.md) for the faster release. This profile replaces the historical
 [MAC-only baseline](acceptance_report.md). All model arithmetic and classification
 run in reusable FPGA MAC/vector RTL; MicroBlaze performs transfers and command
 scheduling. See [the operator contract](full_offload.md).
@@ -76,10 +77,11 @@ power after this installation was not observed as a separate test. A complete
 result is **not claimed as FPGA accuracy**; 20/20 does not establish that rate.
 No full 10,000-image accuracy or sustained batched throughput is claimed.
 
-## Installed artifact identity
+## Historical artifact identity
 
-`build/accelerator/current/` selects the immutable release package. The previous
-MAC-only package remains available locally for rollback. Build artifacts and
+`build/accelerator/current/` selects the latest packaged release. This reference
+snapshot and the previous MAC-only package remain in their immutable local
+release directories for rollback. Build artifacts and
 device-specific logs are ignored by Git.
 
 

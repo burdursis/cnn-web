@@ -11,3 +11,8 @@ target_include_directories(ddr_firmware.elf PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}
 # Semicolon-separated definitions allow address overrides without editing code:
 # -DAPP_DEFINITIONS=NETWORK_IPV4=192,168,2,50;HTTP_PORT=8080
 target_compile_definitions(ddr_firmware.elf PRIVATE ${APP_DEFINITIONS})
+# Optimize the bounded transfer loops for speed. Keep the network, boot and
+# shared runtime compiler settings unchanged. Disable loop-to-libc rewriting
+# here so simple byte movement cannot introduce new BSP memcpy/memset paths.
+set_source_files_properties(inference/fpga_backend.c PROPERTIES
+    COMPILE_OPTIONS "-O2;-fno-tree-loop-distribute-patterns")

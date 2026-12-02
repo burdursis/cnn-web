@@ -40,7 +40,10 @@ static struct {
     ai_job_t *owner;
     int8_t act[2][4096];
     unsigned src, layer, base_m, base_n, tm, tn, k, cursor, words;
-    unsigned kernel_offset[256], row_offset[8], io_row, io_k;
+    uint16_t kernel_offset[256], pool_offset[864];
+    uint16_t accumulator_offset[64], output_offset[64];
+    uint32_t bias_words[16];
+    unsigned row_offset[8], io_row, io_k;
     unsigned op, op_count, pool_base, pool_batch;
     phase_t phase;
 } context;
@@ -77,6 +80,15 @@ static void kernel_offsets(void)
                 for (unsigned x = 0; x < layer->kernel; ++x)
                     context.kernel_offset[index++] = (y * layer->in_w + x) * layer->in_c + c;
     }
+    /* Pool windows depend only on layer geometry. Calculate their addresses
+     * once, rather than dividing/modulo for every transferred output byte. */
+    if (context.layer < 2) {
+        index = 0;
+        for (unsigned y = 0; y < layer->out_h; y += 2)
+            for (unsigned x = 0; x < layer->out_w; x += 2)
+                for (unsigned c = 0; c < layer->out_c; ++c)
+                    context.pool_offset[index++] = (y * layer->out_w + x) * layer->out_c + c;
+    }
 }
 
 /* M indexes output positions, N channels, K the complete reduction. */
@@ -100,6 +112,19 @@ static void tile_shape(void)
                 ? ((position / layer->out_w) * layer->in_w + position % layer->out_w) * layer->in_c
                 : 0;
     }
+    /* Tables describe byte placement only. All value transformations remain
+     * in hardware. Nested row/column counters avoid software division in the
+     * accumulator, bias and output transfer loops on MicroBlaze. */
+    unsigned index = 0;
+    memset(context.bias_words, 0, sizeof context.bias_words);
+    for (unsigned row = 0; row < context.tm; ++row)
+        for (unsigned col = 0; col < context.tn; ++col, ++index) {
+            context.accumulator_offset[index] = (row * 8 + col) * 4;
+            context.output_offset[index] =
+                (context.base_m + row) * layer->out_c + context.base_n + col;
+            context.bias_words[index / 4] |= (uint32_t)(uint8_t)layer->biases[context.base_n + col]
+                                             << ((index % 4) * 8);
+        }
 }
 
 /* The caller has already selected the next input buffer. Reset tile/address
@@ -186,24 +211,44 @@ static void step_operands(void)
     const lenet_layer_t *layer = &lenet_layers[context.layer];
     unsigned loading_weights = context.phase == LOAD_B;
     unsigned limit = (loading_weights ? context.tn : context.tm) * context.words;
-    for (unsigned budget = 0; budget < 16 && context.cursor < limit; ++budget, ++context.cursor) {
-        unsigned bank = context.io_row, offset = context.io_k;
-        uint32_t packed = 0;
-        for (unsigned b = 0; b < 4 && offset + b < context.k; ++b) {
-            int8_t value = loading_weights
-                               ? layer->weights[(context.base_n + bank) * context.k + offset + b]
-                               : context.act[context.src][context.row_offset[bank] +
-                                                          context.kernel_offset[offset + b]];
-            packed |= (uint32_t)(uint8_t)value << (b * 8);
+    unsigned end = context.cursor + 16;
+    if (end > limit)
+        end = limit;
+    unsigned bank = context.io_row, offset = context.io_k, k = context.k;
+    /* Select the transfer type once per slice. Keep row pointers and counters
+     * local so uncached global state is not reread for each packed byte. */
+    if (loading_weights) {
+        const int8_t *row = layer->weights + (context.base_n + bank) * k;
+        for (; context.cursor < end; ++context.cursor) {
+            uint32_t packed = 0;
+            for (unsigned b = 0; b < 4 && offset + b < k; ++b)
+                packed |= (uint32_t)(uint8_t)row[offset + b] << (b * 8);
+            ai_tile_write(AI_TILE_B + bank * AI_TILE_BANK_BYTES + offset, packed);
+            offset += 4;
+            if (offset >= k) {
+                offset = 0;
+                ++bank;
+                row += k;
+            }
         }
-        ai_tile_write(
-            (loading_weights ? AI_TILE_B : AI_TILE_A) + bank * AI_TILE_BANK_BYTES + offset, packed);
-        context.io_k += 4;
-        if (context.io_k >= context.k) {
-            context.io_k = 0;
-            ++context.io_row;
+    } else {
+        const int8_t *input = context.act[context.src];
+        const uint16_t *kernel = context.kernel_offset;
+        for (; context.cursor < end; ++context.cursor) {
+            const int8_t *row = input + context.row_offset[bank];
+            uint32_t packed = 0;
+            for (unsigned b = 0; b < 4 && offset + b < k; ++b)
+                packed |= (uint32_t)(uint8_t)row[kernel[offset + b]] << (b * 8);
+            ai_tile_write(AI_TILE_A + bank * AI_TILE_BANK_BYTES + offset, packed);
+            offset += 4;
+            if (offset >= k) {
+                offset = 0;
+                ++bank;
+            }
         }
     }
+    context.io_row = bank;
+    context.io_k = offset;
     if (context.cursor == limit) {
         context.cursor = context.io_row = context.io_k = 0;
         context.phase = loading_weights ? LOAD_A : MAC_START;
@@ -215,8 +260,7 @@ static void step_accumulators(void)
 {
     unsigned count = context.tm * context.tn;
     for (unsigned budget = 0; budget < 16 && context.cursor < count; ++budget, ++context.cursor) {
-        unsigned row = context.cursor / context.tn, col = context.cursor % context.tn;
-        uint32_t bits = ai_tile_read(AI_TILE_C + (row * 8 + col) * 4);
+        uint32_t bits = ai_tile_read(AI_TILE_C + context.accumulator_offset[context.cursor]);
         ai_ops_write(AI_OP_INPUT + context.cursor * 4, bits);
     }
     if (context.cursor == count) {
@@ -229,16 +273,9 @@ static void step_accumulators(void)
  * performs bias*128, full-precision addition, ASR7, saturation and optional ReLU. */
 static void step_biases(void)
 {
-    const lenet_layer_t *layer = &lenet_layers[context.layer];
     unsigned count = context.tm * context.tn, words = (count + 3) / 4;
-    for (unsigned budget = 0; budget < 16 && context.cursor < words; ++budget, ++context.cursor) {
-        uint32_t packed = 0;
-        for (unsigned b = 0; b < 4 && context.cursor * 4 + b < count; ++b) {
-            unsigned col = (context.cursor * 4 + b) % context.tn;
-            packed |= (uint32_t)(uint8_t)layer->biases[context.base_n + col] << (b * 8);
-        }
-        ai_ops_write(AI_OP_BIAS + context.cursor * 4, packed);
-    }
+    for (unsigned budget = 0; budget < 16 && context.cursor < words; ++budget, ++context.cursor)
+        ai_ops_write(AI_OP_BIAS + context.cursor * 4, context.bias_words[context.cursor]);
     if (context.cursor == words)
         launch_operator(AI_OP_AFFINE, count, 7u | (context.layer != 4 ? AI_OP_RELU : 0u));
 }
@@ -265,15 +302,10 @@ static void prepare_pool(void)
 static void step_pool(void)
 {
     const lenet_layer_t *layer = &lenet_layers[context.layer];
-    unsigned width = layer->out_w / 2;
     const int8_t *input = context.act[1 - context.src];
     for (unsigned budget = 0; budget < 16 && context.cursor < context.pool_batch;
          ++budget, ++context.cursor) {
-        unsigned index = context.pool_base + context.cursor;
-        unsigned channel = index % layer->out_c, position = index / layer->out_c;
-        unsigned offset =
-            ((position / width) * 2 * layer->out_w + (position % width) * 2) * layer->out_c +
-            channel;
+        unsigned offset = context.pool_offset[context.pool_base + context.cursor];
         uint32_t packed = (uint8_t)input[offset];
         packed |= (uint32_t)(uint8_t)input[offset + layer->out_c] << 8;
         packed |= (uint32_t)(uint8_t)input[offset + layer->out_w * layer->out_c] << 16;
@@ -318,7 +350,6 @@ static void complete_tile(void)
  * is applied to their values. Final dense output stays signed and unmodified. */
 static void step_operator_output(void)
 {
-    const lenet_layer_t *layer = &lenet_layers[context.layer];
     unsigned words = (context.op_count + 3) / 4;
     for (unsigned budget = 0; budget < 16 && context.cursor < words; ++budget, ++context.cursor) {
         uint32_t packed = ai_ops_read(AI_OP_OUTPUT + context.cursor * 4);
@@ -329,11 +360,8 @@ static void step_operator_output(void)
                 context.act[0][index] = value;
             else if (context.op == AI_OP_MAX4)
                 context.act[context.src][context.pool_base + index] = value;
-            else {
-                unsigned row = index / context.tn, col = index % context.tn;
-                context.act[1 - context.src]
-                           [(context.base_m + row) * layer->out_c + context.base_n + col] = value;
-            }
+            else
+                context.act[1 - context.src][context.output_offset[index]] = value;
         }
     }
     if (context.cursor != words)

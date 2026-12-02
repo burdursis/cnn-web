@@ -46,6 +46,8 @@ The production C scheduler, with test-only emulation of both engines, matches al
 subset. That is host verification, not a hardware accuracy claim. Actual board
 results and full latency are recorded separately by `tools/test_mnist_board.py`
 and summarized in [full-offload acceptance](hardware/accelerator/docs/full_offload_acceptance.md).
+The [PIO scheduling optimization](hardware/accelerator/docs/pio_optimization.md)
+reduces measured mean inference from 900 to 478 ms on the same short board test.
 See [asset inventory](models/mnist_lenet5/README.md),
 [implementation plan](hardware/accelerator/docs/implementation_plan.md),
 [HTTP instructions](docs/http_server.md) and [runtime](docs/inference_architecture.md).
