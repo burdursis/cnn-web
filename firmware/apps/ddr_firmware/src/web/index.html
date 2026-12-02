@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Artix Inference Lab</title><link rel="stylesheet" href="/style.css"></head>
+<body><main>
+<header><div><p class="eyebrow">NEXYS A7 / EMBEDDED AI</p><h1>Inference Lab<span>.</span></h1></div>
+<p id="network" class="status" role="status">Connecting…</p></header>
+<p class="intro">Draw a digit. Inspect the pixels. Run it on the board.</p>
+<div class="grid"><section class="panel"><div class="section-title"><h2>01 / Input</h2><span>28 × 28 · UINT8</span></div>
+<label for="model">Model</label><select id="model" disabled></select>
+<label for="backend">Backend</label><select id="backend"><option value="auto">Automatic</option><option value="cpu">CPU</option><option value="fpga">FPGA</option></select>
+<p id="model-info" class="muted">Loading model registry…</p>
+<canvas id="draw" width="280" height="280" aria-label="Digit drawing canvas. Use mouse or touch."></canvas>
+<div class="actions"><button id="clear" class="secondary">Clear</button><label class="upload" for="file">Upload image<input id="file" type="file" accept="image/*"></label></div>
+<p class="muted">White ink on black. Uploads are converted and centered automatically.</p>
+<button id="predict" disabled>Predict digit <span>↗</span></button></section>
+<section class="panel"><div class="section-title"><h2>02 / Result</h2><span>ON-DEVICE</span></div>
+<div class="preview-row"><canvas id="preview" width="28" height="28" aria-label="Exact pixels sent to the board"></canvas>
+<p class="muted">Exact input preview<br><strong id="bytes">784 bytes · row-major NHWC</strong></p></div>
+<div class="prediction"><span class="muted">Predicted digit</span><strong id="digit">—</strong><span id="latency" class="muted">Waiting for input</span></div>
+<div id="scores" aria-label="Class scores"></div><p id="message" role="status">MNIST requires validated trained weights. The integrity test verifies tensor transfer only.</p>
+<pre id="diagnostic" hidden></pre></section></div>
+<footer><span>MicroBlaze · lwIP · DDR2</span><span>Trusted local network demo</span></footer>
+</main><script src="/preprocess.js"></script><script src="/app.js"></script></body></html>

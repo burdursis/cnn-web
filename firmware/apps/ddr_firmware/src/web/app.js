@@ -1,0 +1,113 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const draw = $('draw'), dc = draw.getContext('2d', { willReadFrequently: true });
+const pc = $('preview').getContext('2d');
+let bytes = new Uint8Array(784), models = [], drawing = false, last, busy = false;
+function message(text, error = false) { $('message').textContent = text; $('message').classList.toggle('error', error); }
+function resetResult() {
+  $('digit').textContent = '—'; $('latency').textContent = 'Waiting for input'; $('diagnostic').hidden = true;
+  for (const el of document.querySelectorAll('.bar')) el.style.width = '0%';
+  for (const el of document.querySelectorAll('.score output')) el.textContent = '—';
+}
+function preview() {
+  const im = pc.createImageData(28, 28);
+  for (let i = 0; i < bytes.length; i++) { im.data.set([bytes[i], bytes[i], bytes[i], 255], i * 4); }
+  pc.putImageData(im, 0, 0); resetResult();
+}
+function update() { bytes = MnistPreprocess.tensor(dc.getImageData(0, 0, 280, 280).data, 280, 280, false); preview(); }
+function clear() { dc.fillStyle = '#000'; dc.fillRect(0, 0, 280, 280); update(); }
+function pos(e) { const r = draw.getBoundingClientRect(); return [(e.clientX - r.left) * 280 / r.width, (e.clientY - r.top) * 280 / r.height]; }
+draw.addEventListener('pointerdown', e => {
+  if (busy) return;
+  drawing = true; last = pos(e); draw.setPointerCapture(e.pointerId);
+  dc.fillStyle = '#fff'; dc.beginPath(); dc.arc(last[0], last[1], 10, 0, Math.PI * 2); dc.fill(); update();
+});
+draw.addEventListener('pointermove', e => {
+  if (!drawing || busy) return;
+  const next = pos(e); dc.strokeStyle = '#fff'; dc.lineWidth = 20; dc.lineCap = 'round';
+  dc.beginPath(); dc.moveTo(...last); dc.lineTo(...next); dc.stroke(); last = next; update();
+});
+for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) draw.addEventListener(event, () => { drawing = false; });
+$('clear').onclick = clear;
+$('file').onchange = async () => {
+  const file = $('file').files[0]; if (!file) return;
+  if (file.size > 8000000) { message('Choose an image smaller than 8 MB.', true); return; }
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image(); image.src = url; await image.decode();
+    if (image.width * image.height > 16000000) throw new Error('Image exceeds 16 megapixels.');
+    const c = document.createElement('canvas'); c.width = image.width; c.height = image.height;
+    const ctx = c.getContext('2d'); ctx.drawImage(image, 0, 0);
+    bytes = MnistPreprocess.tensor(ctx.getImageData(0, 0, c.width, c.height).data, c.width, c.height, true);
+    preview(); dc.imageSmoothingEnabled = false; dc.drawImage($('preview'), 0, 0, 280, 280);
+    message('Image converted. The preview shows the exact 784 bytes ready to send.');
+  } catch (e) { message('Could not read image: ' + e.message, true); }
+  finally { URL.revokeObjectURL(url); $('file').value = ''; }
+};
+for (let i = 0; i < 10; i++) {
+  const row = document.createElement('div'); row.className = 'score';
+  row.innerHTML = `<span>${i}</span><div class="track"><div class="bar"></div></div><output>—</output>`;
+  $('scores').append(row);
+}
+async function request(path, options = {}) {
+  const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    const response = await fetch(path, { ...options, signal: controller.signal, cache: 'no-store' });
+    const data = await response.json();
+    if (!response.ok) throw new Error(`${response.status}: ${data.error || 'Request failed'}`);
+    return data;
+  } finally { clearTimeout(timer); }
+}
+function selectModel() {
+  const m = models.find(m => m.id === $('model').value);
+  if (!m) return;
+  $('model-info').textContent = m.diagnostic_only ? 'Integrity test only. Returns CRC32 and pixel sum; no digit recognition.' :
+    m.available ? 'Ready for on-device inference.' : 'Trained MNIST weights are unavailable. Predict reports this explicitly.';
+  $('predict').firstChild.textContent = m.diagnostic_only ? 'Test tensor transfer ' : 'Predict digit ';
+  // This first UI supports mnist-u8-v1. Other transport shapes remain usable via REST.
+  $('predict').disabled = busy || m.preprocessing !== 'mnist-u8-v1' || m.input.byte_size !== 784;
+  resetResult();
+}
+$('model').onchange = selectModel;
+$('predict').onclick = async () => {
+  if (busy) return;
+  busy = true; drawing = false; $('predict').disabled = true;
+  for (const id of ['clear', 'file', 'model', 'backend']) $(id).disabled = true;
+  resetResult(); message('Sending 784 bytes to the board…');
+  try {
+    const data = await request('/api/infer/' + encodeURIComponent($('model').value) + '?backend=' + $('backend').value,
+      { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes.slice() });
+    $('latency').textContent = `${data.latency_us} µs · ${data.backend} · 1 ms timer resolution`;
+    if (data.status === 'diagnostic_only') {
+      message('Transfer test completed. This is diagnostic output, not an AI prediction.');
+      $('diagnostic').hidden = false; $('diagnostic').textContent = `CRC32: ${data.values[0].toString(16).padStart(8, '0')}\nPixel sum: ${data.values[1]}`;
+    } else if (Array.isArray(data.scores) && Number.isInteger(data.predicted_class)) {
+      $('digit').textContent = data.predicted_class;
+      const max = Math.max(...data.scores.map(Math.abs), 1e-12);
+      document.querySelectorAll('.score').forEach((row, i) => {
+        const v = data.scores[i] || 0; row.querySelector('.bar').style.width = `${Math.max(0, v) / max * 100}%`;
+        row.querySelector('output').textContent = v.toFixed(3);
+      }); message('Inference completed. Bars show scores relative to the largest magnitude.');
+    } else throw new Error('Unexpected result schema');
+  } catch (e) { message(e.name === 'AbortError' ? 'Request timed out. Check the board and Ethernet link.' : e.message, true); }
+  finally {
+    busy = false; for (const id of ['clear', 'file', 'model', 'backend']) $(id).disabled = false;
+    const m = models.find(m => m.id === $('model').value);
+    $('predict').disabled = !m || m.preprocessing !== 'mnist-u8-v1' || m.input.byte_size !== 784;
+  }
+};
+async function health() {
+  try {
+    const h = await request('/api/health'); $('network').textContent = h.network_ready ? '● Board online' : '● Network starting';
+    $('network').classList.toggle('online', h.network_ready);
+  } catch (_) { $('network').textContent = '● Board unreachable'; $('network').classList.remove('online'); }
+}
+async function loadModels() {
+  try {
+    models = (await request('/api/models')).models;
+    $('model').replaceChildren();
+    for (const m of models) { const o = document.createElement('option'); o.value = m.id; o.textContent = m.name; $('model').append(o); }
+    $('model').disabled = false; selectModel();
+  } catch (e) { message('Cannot load models: ' + e.message + '. Reload after checking the board.', true); }
+}
+clear(); health(); loadModels(); setInterval(health, 10000);
