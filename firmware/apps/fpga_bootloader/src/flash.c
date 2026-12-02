@@ -1,3 +1,4 @@
+/* Module: Bounded AXI Quad SPI transactions using standard x1 flash commands. Validate device identity and time out instead of spinning forever. */
 #include "board.h"
 #include "boot_layout.h"
 
@@ -24,6 +25,7 @@ struct jedec_id {
 
 _Static_assert(sizeof(struct jedec_id) == 5, "Unexpected JEDEC ID size");
 
+/* Leave the SPI controller inhibited with chip select released between transactions. */
 static void idle(void)
 {
     XSpi_WriteReg(SPI, XSP_CR_OFFSET, IDLE);
@@ -31,6 +33,7 @@ static void idle(void)
 }
 
 /* Keep chip select asserted across FIFO batches until the last byte arrives. */
+/* Exchange bounded FIFO chunks with an explicit timeout; never assume completion without checking status. */
 static enum boot_error transaction(const uint8_t *command, size_t command_bytes,
                                    uint8_t *data, size_t data_bytes)
 {
@@ -83,6 +86,7 @@ static enum boot_error transaction(const uint8_t *command, size_t command_bytes,
     return (XSpi_ReadReg(SPI, XSP_IISR_OFFSET) & XSP_INTR_DFT_MASK) ? SPI_FAULT : BOOT_OK;
 }
 
+/* Read device identity and select supported 16 MiB standard-read behavior. */
 enum boot_error flash_probe(void)
 {
     XSpi_WriteReg(SPI, XSP_SRR_OFFSET, XSP_SRR_RESET_MASK);
@@ -147,6 +151,7 @@ enum boot_error flash_probe(void)
     return BOOT_OK;
 }
 
+/* Read a bounded byte range using the preserved x1 flash command path. */
 enum boot_error flash_read(uint32_t address, uint8_t *dest, size_t size)
 {
     if (address < BOOT_APP_OFFSET || address >= BOOT_APP_LIMIT ||

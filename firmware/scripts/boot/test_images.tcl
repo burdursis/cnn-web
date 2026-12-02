@@ -1,3 +1,4 @@
+# Purpose: Exercise loader rejection/recovery paths with prepared test images; restore the commissioned boot state afterward.
 # Exercise the production parser on live flash reads. Only its BRAM header copy
 # is changed by XSDB. Finish by running with the original flash bytes.
 if {$argc != 9} {error "Invoke through tools/test_board.sh"}

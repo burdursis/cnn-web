@@ -1,3 +1,4 @@
+# Purpose: Add QSPI, boot status and the DDR instruction path while checking preserved DDR/PHY/reset/interrupt connections.
 # Incremental edit of an open copy of the owner's DDR2 design.
 set cpu [get_bd_cells microblaze_0]
 set fabric [get_bd_cells microblaze_0_axi_periph]

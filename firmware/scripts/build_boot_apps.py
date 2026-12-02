@@ -1,3 +1,4 @@
+# Purpose: Create the matched standalone platform/BSP and compile BRAM loader plus DDR application in an isolated workspace.
 """Run with Vitis 2025.2 -s; the build wrapper supplies absolute input paths."""
 import os
 from pathlib import Path

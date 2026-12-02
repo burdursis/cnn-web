@@ -1,3 +1,4 @@
+# Purpose: Replace only volatile DDR firmware after a valid boot handoff; disable stale instruction-cache state before download.
 # Volatile DDR update of an already booted QSPI design. The running loader must
 # already have enabled its BRAM-to-DDR vector veneers (normal APPLICATION BOOT OK).
 # This preserves those veneers and all flash contents. Do not use on the old

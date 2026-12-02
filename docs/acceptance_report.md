@@ -57,8 +57,8 @@ application pools and the simulated lwIP allocator use static bounded storage.
 
 ## Executed physical-board checks
 
-Peer: 192.168.1.15/24 on eno1; board: 192.168.1.50/24, MAC
-02:12:34:56:78:9a. UART: /dev/ttyUSB1, 115200 8N1. LAN8720A at PHY address 1,
+Lab setup: a peer on the configured board subnet, using the documented
+example board IP/MAC defaults. UART: 115200 8N1 on an operator-selected device. LAN8720A at PHY address 1,
 ID 0007:C0F1, BMSR 782D, link=1. Existing MDIO script sampled the physical PHY.
 
 | Acceptance criterion | Observed result / evidence under build/ |

@@ -1,3 +1,4 @@
+/* Purpose: Host platform types and diagnostics for compiling the real BSP lwIP core in the protocol harness. */
 #ifndef HOST_LWIP_CC_H
 #define HOST_LWIP_CC_H
 #include <stdint.h>

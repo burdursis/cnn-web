@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Purpose: Run the baseline physical-board acceptance sequence using existing build artifacts.
 set -eu
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 release=$(realpath "${BOOT_BUILD_DIR:-$root/build/boot}/current")

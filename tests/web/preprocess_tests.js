@@ -1,3 +1,4 @@
+// Purpose: Deterministic pixel-level preprocessing checks for polarity, centering, interpolation, alpha and exact output bytes.
 /* Executed in an actual browser by tests/test_browser.py. */
 function testPreprocess() {
   function check(ok, msg) { if (!ok) throw new Error(msg); }

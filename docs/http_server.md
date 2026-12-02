@@ -109,7 +109,8 @@ or unavailable model 503, full scheduler 503, backend deadline 504, backend fail
 
 On the matched AI64 build, MNIST returns the predicted class, ten signed INT8
 `values`, dequantized `scores`, `score_semantics: logits`, backend/latency and
-actual `accelerated_macs: 281640`, `accelerator_cycles: 9644`. Execution placement
+actual `accelerated_macs: 281640`, `accelerator_cycles: 9644`, and
+`accelerator_clock_hz: 100000000`. Execution placement
 is `fpga-mac-cpu-epilogue-pio`. Explicit MNIST CPU requests and builds against the
 preserved non-accelerator BSP return 503 unsupported. The separate
 `tensor-diagnostic` returns `status: diagnostic_only`, backend, latency, a generic
@@ -127,6 +128,10 @@ hardware reset, including loader startup, wraps after approximately 49.7 days.
 
 The canvas supports pointer events (mouse/touch), clear, file upload, preview,
 model/backend selection, error messages, latency and classification score bars.
+The result panel separates on-board inference time, active FPGA compute time,
+HTTP-inclusive browser request time and equivalent FPS (1 / current request
+duration). This FPS value is not a sustained batch benchmark. FPGA compute time
+uses the clock frequency returned by the backend; CPU diagnostics show a dash.
 The integrity model is clearly labeled. No CDN, npm, service or external font.
 
 `web/preprocess.js` uses the following drawing/other-image convenience convention

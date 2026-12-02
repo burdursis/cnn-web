@@ -1,3 +1,4 @@
+/* Module: Common application section placement included by the loader/application-specific linker scripts. */
 /* Standalone MicroBlaze CRT contract shared by the BRAM and DDR linkers. */
 ENTRY(_start)
 PHDRS {

@@ -99,6 +99,11 @@ positions; other uploads/drawings use the documented UI normalization. The API
 reports `execution: fpga-mac-cpu-epilogue-pio`, `accelerated_macs`, and
 `accelerator_cycles`; signed score bars are labeled logits. Raw input transport
 is UINT8, while internal values and output logits use Q1.7 scale 1/128.
+The result panel shows on-board inference milliseconds, FPGA active
+microseconds (cycles / reported `accelerator_clock_hz`), browser-measured total
+HTTP request milliseconds and equivalent FPS (1 / that request's duration).
+Equivalent FPS is reciprocal latency for the current request, not sustained
+batch throughput. CPU diagnostics leave FPGA timing blank.
 
 ## Build and volatile deployment
 
@@ -118,7 +123,7 @@ Artifacts are `build/accelerator/firmware/{boot.bit,ddr_firmware.elf,application
 `release.json` records hashes. Hardware timing and utilization reports live in
 the directory recorded by `build/accelerator/hardware.json`.
 
-Start `hw_server`, capture /dev/ttyUSB1 at 115200 baud, then program FPGA SRAM:
+Start `hw_server`, capture /dev/ttyUSBX at 115200 baud, then program FPGA SRAM:
 
 ```sh
 vivado -mode batch -source hardware/scripts/boot/board.tcl -tclargs sram build/accelerator/firmware/boot.bit
@@ -130,6 +135,25 @@ That boot establishes calibrated DDR and interrupt veneers using the existing
 flash payload. Wait for `HTTP READY` after download; open http://192.168.1.50.
 These commands program volatile FPGA SRAM and DDR only. They do not write QSPI;
 a power cycle restores the commissioned persistent design and application.
+
+## Persistent QSPI package
+
+The user subsequently authorized persistent installation. The validated AI64
+package is now programmed into QSPI; automatic flash reload passed loader/DDR
+CRC, DDR test, 100 Mbps link and HTTP startup without any JTAG ELF download.
+The earlier SRAM-only deployment section remains useful for development.
+
+```sh
+make accelerator-flash-image
+make accelerator-flash-program   # writes QSPI, includes device verification
+make accelerator-flash-boot      # starts the stored image
+```
+
+`flash-image` snapshots the matched bit/loader/application into an immutable
+`build/accelerator/flash-release-*` directory, verifies the MCS contents and only
+then switches `build/accelerator/current`. It does not program the board.
+The original `make boot` and its `flash-program` target retain their original
+build tree. See the [architecture/run guide](../../../docs/architecture_and_running.md).
 
 ## Verification
 

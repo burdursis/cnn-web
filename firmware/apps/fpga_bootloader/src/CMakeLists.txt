@@ -1,3 +1,4 @@
+# Build the BRAM loader and wrap exception entries with the assembly forwarding veneers.
 cmake_minimum_required(VERSION 3.16)
 project(fpga_bootloader LANGUAGES C ASM)
 set(APP_SOURCES main.c image.c flash.c handoff.S)

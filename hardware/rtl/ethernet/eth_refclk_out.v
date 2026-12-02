@@ -1,3 +1,4 @@
+// Module: Forward the PHY reference clock using the preserved FPGA output-clock primitive.
 `timescale 1ns / 1ps
 
 module eth_refclk_out (

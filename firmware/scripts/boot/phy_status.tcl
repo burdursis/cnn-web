@@ -1,3 +1,4 @@
+# Purpose: Read PHY identity/link registers through the existing MDIO interface, then resume the processor.
 # Read LAN8720A clause-22 registers over the existing EthernetLite MDIO port.
 set server TCP:127.0.0.1:3121
 if {[info exists ::env(HW_SERVER_URL)]} {set server $::env(HW_SERVER_URL)}

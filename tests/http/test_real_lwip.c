@@ -1,3 +1,4 @@
+/* Purpose: Exercise the actual BSP TCP core on virtual interfaces with loss, retransmission, duplicate data and half-close. */
 /* Uses the installed AMD lwIP 2.2.0 core and exact BSP lwipopts.h. Virtual IP
  * interfaces replace only Ethernet MMIO; both endpoints use real TCP. */
 #include <assert.h>

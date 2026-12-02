@@ -1,3 +1,4 @@
+/* Module: Boot control flow: identify flash, wait for DDR, validate/load the application and hand off through preserved BRAM vectors. */
 #include "board.h"
 #include "boot_layout.h"
 
@@ -18,11 +19,13 @@ volatile uint32_t boot_app_ready;
 
 extern _Noreturn void boot_enter(uint32_t entry);
 
+/* Read the existing hardware timer used for bounded startup waits. */
 uint32_t milliseconds(void)
 {
     return XGpio_ReadReg(STATUS, XGPIO_DATA2_OFFSET);
 }
 
+/* Emit one UART character using the minimal loader output path. */
 static void putch(char ch)
 {
     for (unsigned polls = 0; polls < 100000; ++polls) {
@@ -33,6 +36,7 @@ static void putch(char ch)
     }
 }
 
+/* Write a constant diagnostic string without depending on application runtime state. */
 void message(const char *text)
 {
     while (*text) {
@@ -40,6 +44,7 @@ void message(const char *text)
     }
 }
 
+/* Print fixed-width hexadecimal diagnostics without a large printf dependency. */
 void hex32(uint32_t value)
 {
     static const char digits[] = "0123456789ABCDEF";
@@ -49,6 +54,7 @@ void hex32(uint32_t value)
     }
 }
 
+/* Report a specific loader failure and remain in the recoverable BRAM program. */
 static _Noreturn void fail(enum boot_error code)
 {
     static const char *const reasons[] = {
@@ -81,16 +87,19 @@ static _Noreturn void fail(enum boot_error code)
     }
 }
 
+/* Stop when an exception occurs before the application handoff is valid. */
 _Noreturn void boot_vector_fault(void)
 {
     fail(CPU_TRAP);
 }
 
+/* Handle an unexpected return from the application entry point. */
 _Noreturn void boot_returned(void)
 {
     fail(APP_RETURNED);
 }
 
+/* Bring up flash/DDR, validate and copy the image, enable forwarding and branch to its entry. */
 int main(void)
 {
     Xil_ExceptionDisable();

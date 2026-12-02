@@ -1,3 +1,4 @@
+# Purpose: Export the standalone hardware handoff consumed by firmware platform generation.
 source [file join [file dirname [info script]] common.tcl]
 if {![file exists $project_file]} {error "Run make hardware first"}
 open_project $project_file

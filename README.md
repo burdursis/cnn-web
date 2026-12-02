@@ -1,5 +1,8 @@
 # Artix-7 CNN development platform
 
+Start with the [architecture, source map and run guide](docs/architecture_and_running.md).
+Code style is defined in `.clang-format`; generated weight/web sources are not edited manually.
+
 ## Embedded HTTP and inference foundation
 
 The DDR application now serves an offline drawing/upload UI at
@@ -20,7 +23,14 @@ make accelerator-hardware AMD_ROOT=/path/to/2025.2
 make accelerator-platform AMD_ROOT=/path/to/2025.2
 make accelerator-firmware AMD_ROOT=/path/to/2025.2
 make accelerator-release AMD_ROOT=/path/to/2025.2
+make accelerator-flash-image AMD_ROOT=/path/to/2025.2
 ```
+
+The active AI64 demo was programmed into QSPI and successfully restarted from
+flash, including loader/DDR CRC, DDR test and HTTP startup. Its validated package
+is `build/accelerator/current/nexys_a7.mcs`. Use the explicit
+`accelerator-flash-program` target to program this package; the preserved
+`flash-program` target still belongs to the original boot build.
 
 See [AI64 build, volatile deployment and verification](hardware/accelerator/docs/bringup.md).
 Its implemented ABI 0.1 uses PIO with bounded 8x8x256 GEMM; the

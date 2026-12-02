@@ -1,3 +1,4 @@
+// Module: Expose DDR readiness and a millisecond counter to MicroBlaze through the boot GPIO interface.
 `timescale 1ns/1ps
 // The MIG flag is in ui_clk. Only the registered, synchronized level enters AXI.
 module boot_status (

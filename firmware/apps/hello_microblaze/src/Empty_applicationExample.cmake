@@ -1,3 +1,4 @@
+# Standalone application template metadata retained for Vitis project generation.
 set(microblaze_0_local_memory_dlmb_bram_if_cntlr_memory_0 "0x50;0x1ffb0")
 set(DDR microblaze_0_local_memory_dlmb_bram_if_cntlr_memory_0)
 set(CODE microblaze_0_local_memory_dlmb_bram_if_cntlr_memory_0)

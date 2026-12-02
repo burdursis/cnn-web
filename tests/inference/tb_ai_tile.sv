@@ -1,3 +1,4 @@
+// Purpose: Deterministic AXI/GEMM RTL checks: signed arithmetic, tails, byte strobes, split channels, stalls and cancellation.
 `timescale 1ns/1ps
 module tb_ai_tile;
     reg clk=0; always #5 clk=~clk;

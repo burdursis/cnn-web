@@ -35,7 +35,7 @@ be limited by vendor launch scripts; prefer paths without spaces.
 6. Confirm the startup message and increasing counter at 115200 8N1, without
    hardware/software flow control. Choose the actual USB serial device shown by
    your OS; it is not hardcoded. A terminal such as picocom can be used:
-   `picocom -b 115200 --flow n /dev/ttyUSB1` (replace the device).
+   `picocom -b 115200 --flow n /dev/ttyUSBX` (replace the device).
 
 The helper records logs in build/. Vitis server startup is limited to 90 seconds;
 if startup fails, inspect `build/firmware.log` and confirm that the environment

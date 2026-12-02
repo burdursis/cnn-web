@@ -1,3 +1,4 @@
+# Baseline and AI64 build entry points. Packaging and persistent device writes are separate explicit targets.
 .DEFAULT_GOAL := help
 PYTHON ?= python3
 VIVADO ?= vivado
@@ -11,6 +12,7 @@ export VIVADO VITIS XSDB JOBS APP
 .PHONY: help project hardware xsa firmware download clean
 help:
 	@echo 'AI64: accelerator-hardware, accelerator-platform, accelerator-firmware, accelerator-release, accelerator-test, mnist-board-test'
+	@echo 'AI64 QSPI: accelerator-flash-image (package), accelerator-flash-program (write), accelerator-flash-verify, accelerator-flash-boot'
 	@echo 'HTTP: web-assets, http-test, http-lwip-test, http-browser-test, http-board-test; firmware is part of make boot'
 	@echo 'Standalone QSPI: boot, boot-hardware, boot-test, boot-board-test, flash-program, flash-verify, flash-boot'
 	@echo 'project: recreate/validate BD; hardware: build bitstream; xsa: export hardware'
@@ -50,7 +52,7 @@ http-board-test:
 	@$(PYTHON) tools/test_http_board.py
 
 # These stages are isolated from the preserved QSPI build. None programs flash.
-.PHONY: accelerator-hardware accelerator-platform accelerator-firmware accelerator-release accelerator-test mnist-board-test
+.PHONY: accelerator-hardware accelerator-platform accelerator-firmware accelerator-release accelerator-flash-image accelerator-flash-program accelerator-flash-verify accelerator-flash-boot accelerator-test mnist-board-test
 accelerator-hardware:
 	@$(PYTHON) tools/accelerator_build.py hardware
 accelerator-platform:
@@ -61,6 +63,14 @@ accelerator-firmware:
 	@$(PYTHON) tools/accelerator_build.py firmware
 accelerator-release:
 	@$(PYTHON) tools/accelerator_build.py release
+accelerator-flash-image:
+	@$(PYTHON) tools/accelerator_build.py flash-image
+accelerator-flash-program:
+	@BOOT_BUILD_DIR="$(CURDIR)/build/accelerator" tools/program_flash.sh program
+accelerator-flash-verify:
+	@BOOT_BUILD_DIR="$(CURDIR)/build/accelerator" tools/program_flash.sh verify
+accelerator-flash-boot:
+	@BOOT_BUILD_DIR="$(CURDIR)/build/accelerator" tools/program_flash.sh boot
 accelerator-test:
 	@$(PYTHON) tools/export_lenet_assets.py --check
 	@$(PYTHON) tests/test_lenet_pipeline.py

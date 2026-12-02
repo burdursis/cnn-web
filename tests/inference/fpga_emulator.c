@@ -1,3 +1,4 @@
+/* Purpose: Test-only software substitute for the MAC peripheral. Production scheduling/packing/epilogues remain unchanged; this is not hardware accuracy. */
 /* Test-only MMIO oracle, never compiled into firmware. The production model
  * scheduler/preprocessing/epilogues run unchanged; only the FPGA bus is replaced. */
 #include <assert.h>

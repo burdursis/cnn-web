@@ -1,3 +1,4 @@
+/* Purpose: Minimal fake TCP API for callback/error injection tests; real protocol behavior is checked separately. */
 #ifndef TEST_LWIP_TCP_H
 #define TEST_LWIP_TCP_H
 #include <stddef.h>

@@ -1,3 +1,4 @@
+# Purpose: Reconstruct the preserved standalone MicroBlaze block design and validate its interfaces.
 # Exported with Vivado 2025.2 write_bd_tcl -no_project_wrapper.
 # Preserves the existing design; invoke cr_bd_design_1 from create_project.tcl.
 # Proc to create BD design_1

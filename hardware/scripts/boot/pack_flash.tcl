@@ -1,3 +1,4 @@
+# Purpose: Combine loader-initialized configuration and application bytes at validated QSPI partition offsets.
 if {[version -short] ne "2025.2"} {error "Vivado 2025.2 required"}
 lassign $argv bit image offset megabytes out
 set bit [file normalize $bit]

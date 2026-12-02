@@ -1,3 +1,4 @@
+/* Module: BRAM-only loader layout and stack bounds; the DDR application has a separate linker map. */
 MEMORY {
     ram (rwx) : ORIGIN = 0, LENGTH = 128K
 }

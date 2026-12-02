@@ -1,3 +1,4 @@
+# Purpose: Legacy DDR connection helper for an open block design; check expected pins before modifying connectivity.
 
 # connect_ddr.tcl
 # Nexys A7 / MicroBlaze / MIG DDR2

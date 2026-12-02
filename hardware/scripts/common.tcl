@@ -1,3 +1,4 @@
+# Purpose: Shared paths and project helpers for reproducible Vivado scripts.
 set repo_root [file normalize [file join [file dirname [info script]] ../..]]
 set build_root [file join $repo_root build]
 if {[info exists ::env(APP)] && $::env(APP) eq "axi_diag"} {

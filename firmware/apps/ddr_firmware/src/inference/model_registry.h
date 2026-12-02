@@ -1,3 +1,4 @@
+/* Module: Read-only model discovery interface used by API routes and backend selection. */
 #ifndef MODEL_REGISTRY_H
 #define MODEL_REGISTRY_H
 #include "inference.h"

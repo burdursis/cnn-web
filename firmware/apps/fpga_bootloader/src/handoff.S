@@ -1,3 +1,4 @@
+/* Module: Assembly handoff and exception veneers: keep BRAM reset ownership while forwarding application exceptions to DDR. */
 #include "boot_layout.h"
 
 /* Each veneer preserves r12 and the architectural interrupt/exception return

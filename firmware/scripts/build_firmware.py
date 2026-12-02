@@ -1,3 +1,4 @@
+# Purpose: Build the preserved standalone firmware target from its exported hardware platform.
 """Run with Vitis 2025.2: vitis -s firmware/scripts/build_firmware.py."""
 from pathlib import Path
 import os

@@ -1,3 +1,4 @@
+// Module: Vivado-compatible wrapper exposing the generic SystemVerilog core as an AXI-Lite module reference.
 // Generic 8x8 INT8 outer-product MAC tile. Bring-up ABI 0.1, programmed I/O.
 // No model weights, image dimensions, layer order or class count in this RTL.
 module ai_tile_axi (

@@ -1,3 +1,4 @@
+/* Purpose: Minimal lwIP error definitions for isolated server callback tests; never linked into firmware. */
 #ifndef TEST_LWIP_ERR_H
 #define TEST_LWIP_ERR_H
 typedef int err_t;

@@ -1,3 +1,4 @@
+// Module: Top-level MDIO bidirectional pin handling for the existing PHY management interface.
 `timescale 1ns / 1ps
 
 module eth_mdio_iobuf (

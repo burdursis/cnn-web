@@ -1,3 +1,5 @@
+/* Module: Application entry point: validate DDR/CRT state, initialize networking and advance
+ * cooperative HTTP/inference work. */
 #include <stdint.h>
 #include "xil_printf.h"
 #include "xparameters.h"
@@ -8,12 +10,15 @@
 static volatile uint32_t initialized = 0x75a7d002u;
 static volatile uint32_t scratch[1024];
 
+/* Report a startup failure and stop before serving an invalid runtime. */
 static void halt(const char *reason)
 {
     xil_printf("APPLICATION ERROR %s\r\n", reason);
-    for (;;) {}
+    for (;;) {
+    }
 }
 
+/* Initialize once, then alternate network service and bounded inference work. */
 int main(void)
 {
 #if XPAR_MICROBLAZE_USE_ICACHE
@@ -24,14 +29,18 @@ int main(void)
     if (initialized != 0x75a7d002u || scratch[0] != 0 || scratch[1023] != 0)
         halt("CRT data/BSS");
     /* The original DDR probe, using linker-owned workspace inside .bss. */
-    for (unsigned i = 0; i < 1024; ++i) scratch[i] = 0xa5a50000u ^ i;
     for (unsigned i = 0; i < 1024; ++i)
-        if (scratch[i] != (0xa5a50000u ^ i)) halt("DDR readback");
+        scratch[i] = 0xa5a50000u ^ i;
+    for (unsigned i = 0; i < 1024; ++i)
+        if (scratch[i] != (0xa5a50000u ^ i))
+            halt("DDR readback");
     xil_printf("DDR2 TEST PASS\r\n");
 
-    if (network_init()) halt("EthernetLite init");
+    if (network_init())
+        halt("EthernetLite init");
     ai_init();
-    if (http_server_start(HTTP_PORT) != ERR_OK) halt("HTTP listen");
+    if (http_server_start(HTTP_PORT) != ERR_OK)
+        halt("HTTP listen");
     xil_printf("HTTP READY\r\nAPPLICATION BOOT OK\r\n");
     for (;;) {
         network_step();

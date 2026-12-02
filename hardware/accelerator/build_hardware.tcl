@@ -1,3 +1,4 @@
+# Purpose: Extend a copy of the preserved boot design with cached instruction fetch and the generic AI64 peripheral; require routed timing to pass.
 # Isolated extension of the preserved boot BD. No PHY/DDR/clock changes.
 if {[version -short] ne "2025.2"} {error "Vivado 2025.2 required"}
 set root [file normalize [file join [file dirname [info script]] ../..]]

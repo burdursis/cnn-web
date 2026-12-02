@@ -1,3 +1,4 @@
+# Purpose: Run implementation for the standalone bring-up project and produce its configuration bitstream.
 source [file join [file dirname [info script]] common.tcl]
 open_or_create_project
 set jobs 4

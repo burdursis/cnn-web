@@ -15,7 +15,7 @@ Use the same release for the MCS, symbol addresses and test image. The flash pro
 Example passive capture with local tool paths configured:
 
 ```sh
-python3 tools/uart_capture.py --device /dev/ttyUSB1 --seconds 65 \
+python3 tools/uart_capture.py --device /dev/ttyUSBX --seconds 65 \
     --expect 'APPLICATION BOOT OK' -- make flash-boot
 ```
 

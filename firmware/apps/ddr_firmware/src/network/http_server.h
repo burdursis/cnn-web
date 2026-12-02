@@ -1,3 +1,4 @@
+/* Module: HTTP listener configuration and cooperative server entry points; protocol implementation stays private. */
 #ifndef HTTP_SERVER_H
 #define HTTP_SERVER_H
 #include <stdint.h>

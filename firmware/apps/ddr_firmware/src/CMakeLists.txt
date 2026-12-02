@@ -1,3 +1,4 @@
+# DDR application source list and preserved standalone BSP/linker integration. Web assets and model parameters are linked into the image.
 cmake_minimum_required(VERSION 3.16)
 project(ddr_firmware LANGUAGES C ASM)
 set(APP_SOURCES main.c network/network.c network/http_parser.c network/http_server.c

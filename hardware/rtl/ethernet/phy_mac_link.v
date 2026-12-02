@@ -1,3 +1,4 @@
+// Module: Preserved PHY-to-MAC receive bridge used by the MII/RMII integration. Retain the original license and interface timing.
 // ***************************************************************************
 // ***************************************************************************
 // Copyright (C) 2014-2023 Analog Devices, Inc. All rights reserved.

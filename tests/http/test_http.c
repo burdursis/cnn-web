@@ -1,3 +1,4 @@
+/* Purpose: Host harness for the production parser, runtime, routes and RAW TCP callbacks, including ownership and error paths. */
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

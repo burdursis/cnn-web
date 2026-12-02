@@ -1,3 +1,4 @@
+/* Module: Preserved standalone UART bring-up example. It is independent of the DDR HTTP/AI application. */
 #include "xil_printf.h"
 #include "sleep.h"
 

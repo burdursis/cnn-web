@@ -1,3 +1,4 @@
+# Purpose: Program the standalone bring-up hardware and load its application through the selected JTAG target.
 # Explicitly invoked by make download; connects to an already running hw_server.
 if {$argc != 2} {error "Usage: Tcl XSDB download.tcl <bitstream> <elf>"}
 lassign $argv bit elf

@@ -1,3 +1,4 @@
+// Module: Preserved MII/RMII bridge wrapper connecting EthernetLite to the external PHY.
 // ***************************************************************************
 // ***************************************************************************
 // Copyright (C) 2022-2023 Analog Devices, Inc. All rights reserved.

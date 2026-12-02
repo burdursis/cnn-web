@@ -1,3 +1,4 @@
+/* Module: Local-memory linker layout for the original standalone UART example. */
 /******************************************************************************
 * Copyright (C) 2023 - 2025 Advanced Micro Devices, Inc. All Rights Reserved.
 * SPDX-License-Identifier: MIT

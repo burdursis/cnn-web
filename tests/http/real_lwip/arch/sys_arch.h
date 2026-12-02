@@ -1,3 +1,4 @@
+/* Purpose: Single-threaded host interrupt/protection interface; target ISR behavior is not emulated here. */
 #ifndef HOST_LWIP_SYS_ARCH_H
 #define HOST_LWIP_SYS_ARCH_H
 typedef unsigned long sys_prot_t;

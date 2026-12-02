@@ -1,5 +1,8 @@
+// Module: Model-independent signed INT8 outer-product tile. AXI moves operands/results; fixed-cycle MAC control contains no CNN layer sequencing.
 // Generic 8x8 INT8 outer-product MAC tile. Bring-up ABI 0.1, programmed I/O.
 // No model weights, image dimensions, layer order or class count in this RTL.
+// Data path: CPU -> A/B banks -> registered operands -> 64 MACs -> C registers.
+// Software supplies M/N/K. Bias, quantization, and pooling are outside this core.
 module ai_tile_core (
     (* X_INTERFACE_PARAMETER = "XIL_INTERFACENAME CLK, ASSOCIATED_BUSIF S_AXI, ASSOCIATED_RESET resetn, FREQ_HZ 100000000" *)
     (* X_INTERFACE_INFO = "xilinx.com:signal:clock:1.0 CLK CLK" *) input wire clk,
@@ -27,6 +30,7 @@ module ai_tile_core (
     (* X_INTERFACE_INFO = "xilinx.com:interface:aximm:1.0 S_AXI RREADY" *) input wire s_axi_rready
 );
     reg aw_pending, w_pending;
+    // AXI-Lite address and data channels need not arrive on the same clock cycle.
     reg [15:0] write_address;
     reg [31:0] write_data;
     reg [3:0] write_strobe;
@@ -53,6 +57,7 @@ module ai_tile_core (
     wire signed [31:0] result [0:63];
     genvar row, column;
     generate
+        // Select one INT8 value per bank. Broadcast A along rows and B along columns.
         for (row = 0; row < 8; row = row + 1) begin : banks
             assign a_value[row] = a_mem[row][index_k[7:2]] >> (index_k[1:0]*8);
             assign b_value[row] = b_mem[row][index_k[7:2]] >> (index_k[1:0]*8);
@@ -68,6 +73,8 @@ module ai_tile_core (
                         if (write_strobe[lane]) b_mem[row][write_address[7:2]][lane*8 +: 8] <= write_data[lane*8 +: 8];
             end
             for (column = 0; column < 8; column = column + 1) begin : pe
+                // Each processing element performs signed INT8 multiplication and INT32 accumulation only.
+                // START clears the previous C tile. Masked tail lanes do not accumulate.
                 (* use_dsp = "yes" *) reg signed [31:0] accumulator;
                 wire signed [15:0] product = a_q[row] * b_q[column];
                 always @(posedge clk) begin
@@ -98,6 +105,7 @@ module ai_tile_core (
             end
             if (s_axi_bvalid && s_axi_bready) s_axi_bvalid <= 0;
             if (busy) begin
+                // One operand-register cycle followed by K MAC cycles gives K+1 busy cycles.
                 cycles <= cycles + 1;
                 operand_valid <= issuing;
                 if (issuing) begin

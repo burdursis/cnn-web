@@ -1,3 +1,4 @@
+# Purpose: Hardware Manager entry point. SRAM loading, flash programming, verification and reload are explicit separate actions.
 # Hardware Manager operations for one Nexys A7. Only "program" enables flash writes.
 if {[version -short] ne "2025.2"} {error "Vivado 2025.2 required"}
 lassign $argv action file part

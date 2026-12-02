@@ -1,6 +1,9 @@
+/* Module: Backend lifecycle and admission contract. A backend must return promptly and quiesce
+ * hardware before cancellation completes. */
 #ifndef AI_BACKEND_H
 #define AI_BACKEND_H
 #include "inference.h"
+
 /* Every operation must return promptly. step performs a bounded work slice.
  * cancel must stop hardware access before borrowed input/output is released. */
 typedef struct ai_backend {
@@ -13,6 +16,7 @@ typedef struct ai_backend {
     void (*cancel)(ai_job_t *job);
     int (*ready)(void); /* Optional admission check; false returns AI_BUSY. */
 } ai_backend_t;
+
 extern const ai_backend_t ai_cpu_backend, ai_fpga_backend;
 size_t ai_backend_count(void);
 const ai_backend_t *ai_backend_at(size_t i);

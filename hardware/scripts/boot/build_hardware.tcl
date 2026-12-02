@@ -1,3 +1,4 @@
+# Purpose: Reconstruct, implement and export the baseline boot hardware with timing and memory-map evidence.
 # Run in a fresh generated directory. The original saved BD is a portable input.
 if {[version -short] ne "2025.2"} {error "Vivado 2025.2 required"}
 set here [file dirname [file normalize [info script]]]

@@ -1,3 +1,4 @@
+// Module: Preserved MAC-to-PHY transmit bridge used by the MII/RMII integration. Retain the original license and interface timing.
 // ***************************************************************************
 // ***************************************************************************
 // Copyright (C) 2022-2023 Analog Devices, Inc. All rights reserved.

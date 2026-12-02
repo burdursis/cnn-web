@@ -51,4 +51,21 @@ __pycache__/
 *.swp
 *~
 .DS_Store
+# Machine-specific settings, credentials and device captures.
+.env
+.env.*
+!.env.example
+.codex/
+.agents/
+.aws/
+.ssh/
+.idea/
+.vscode/
+*.pem
+*.key
+id_rsa
+id_ed25519
+*.pcap
+*.pcapng
+*.mcs
 # Keep .bd/.xci/.xcix, RTL, XDC, Tcl, CMake and firmware sources trackable.

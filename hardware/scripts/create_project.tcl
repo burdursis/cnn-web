@@ -1,3 +1,4 @@
+# Purpose: Create the standalone Vivado project from version-controlled RTL, constraints and block-design inputs.
 source [file join [file dirname [info script]] common.tcl]
 if {[file exists $project_file]} {
     error "Project already exists. Use make project or make clean to regenerate it."

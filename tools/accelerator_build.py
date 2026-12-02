@@ -8,7 +8,7 @@ import shutil
 import tempfile
 from zipfile import ZipFile
 import boot_build as boot
-from flash_layout import write_header
+from flash_layout import write_header, verify_mcs, APP_OFFSET, FLASH_BYTES
 from image_pack import pack, check_bram
 
 ROOT = boot.ROOT
@@ -41,25 +41,65 @@ def validate_extra(hw, routed=False):
             raise ValueError("AI64 expects instruction cache enabled and data cache disabled")
 
 
+def flash_image():
+    """Package, verify every byte, then select the persistent release candidate.
+
+    This function never programs the board. An immutable release directory
+    prevents later builds from changing the MCS selected for programming.
+    """
+    generated = OUT / "firmware"
+    record = json.loads((generated / "release.json").read_text())
+    for name, expected in record["sha256"].items():
+        if boot.digest((generated / name).read_bytes()) != expected:
+            raise ValueError(f"Release artifact changed: {name}; rebuild release first")
+
+    release = Path(tempfile.mkdtemp(prefix="flash-release-", dir=OUT))
+    for name in record["sha256"]:
+        shutil.copy2(generated / name, release / name)
+
+    boot.vivado("pack_flash", release, release / "boot.bit", release / "application.img",
+                hex(APP_OFFSET), FLASH_BYTES >> 20, release)
+    verify_mcs(release / "nexys_a7.mcs", (release / "configuration.bin").read_bytes(),
+               (release / "application.img").read_bytes())
+    for name in ("configuration.bin", "nexys_a7.mcs"):
+        record["sha256"][name] = boot.digest((release / name).read_bytes())
+    (release / "release.json").write_text(json.dumps(record, indent=2) + "\n")
+
+    # Keep the previous validated package selected until its replacement is complete.
+    link = release / "current-link"
+    link.symlink_to(release.name)
+    os.replace(link, OUT / "current")
+    print(f"Validated persistent image: {OUT / 'current/nexys_a7.mcs'}")
+    print("Packaging only: no flash programming performed")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=("hardware", "platform", "firmware", "release"))
+    parser.add_argument("stage", choices=("hardware", "platform", "firmware", "release", "flash-image"))
     parser.add_argument("--hardware", type=Path)
     parser.add_argument("--amd-root", type=Path)
     args = parser.parse_args()
-    if args.amd_root: os.environ["AMD_ROOT"] = str(args.amd_root)
+    if args.amd_root:
+        os.environ["AMD_ROOT"] = str(args.amd_root)
     OUT.mkdir(parents=True, exist_ok=True)
+    if args.stage == "flash-image":
+        flash_image()
+        return
     receipt = OUT / "hardware.json"
     if args.stage == "hardware":
         if receipt.exists():
             record = json.loads(receipt.read_text())
             if record["inputs"] == key():
                 hw = OUT / record["directory"]
-                boot.check_hardware(hw, instruction_port="M_AXI_IC"); validate_extra(hw, True); print(hw); return
+                boot.check_hardware(hw, instruction_port="M_AXI_IC")
+                validate_extra(hw, True)
+                print(hw)
+                return
         hw = Path(tempfile.mkdtemp(prefix="hardware-", dir=OUT))
         boot.launch([boot.tool("vivado"), "-mode", "batch", "-nojournal", "-notrace", "-source",
             ROOT / "hardware/accelerator/build_hardware.tcl", "-tclargs", hw, "all"], hw, "build.log")
-        boot.check_hardware(hw, instruction_port="M_AXI_IC"); validate_extra(hw, True)
+        boot.check_hardware(hw, instruction_port="M_AXI_IC")
+        validate_extra(hw, True)
         receipt.write_text(json.dumps({"inputs": key(), "directory": hw.name}) + "\n")
         return
     hw = args.hardware.resolve() if args.hardware else OUT / json.loads(receipt.read_text())["directory"]

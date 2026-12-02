@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Purpose: Validate the selected immutable MCS before explicit program/verify operations; boot reloads the stored image.
 set -eu
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 out=${BOOT_BUILD_DIR:-"$root/build/boot"}

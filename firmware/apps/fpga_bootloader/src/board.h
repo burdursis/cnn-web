@@ -1,3 +1,4 @@
+/* Module: Board-facing loader services and explicit error codes. Image parsing does not depend on the physical SPI driver. */
 #pragma once
 
 #include "image.h"

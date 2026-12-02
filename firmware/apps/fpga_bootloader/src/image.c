@@ -1,3 +1,4 @@
+/* Module: Portable boot image validation: decode little-endian headers, check ranges/CRC and load only a valid application into DDR. */
 #include "image.h"
 
 #include "boot_layout.h"
@@ -5,11 +6,13 @@
 #define BOOT_IMAGE_MAGIC 0x4942374eu  /* ASCII "N7BI" as a little-endian word */
 #define VECTOR_TABLE_BYTES 0x28u
 
+/* Decode an unaligned little-endian header field without native structure casting. */
 static uint16_t read_le16(const uint8_t bytes[2])
 {
     return (uint16_t)bytes[0] | (uint16_t)bytes[1] << 8;
 }
 
+/* Decode a 32-bit header field independently of host/target alignment. */
 static uint32_t read_le32(const uint8_t bytes[4])
 {
     return (uint32_t)bytes[0]
@@ -19,6 +22,7 @@ static uint32_t read_le32(const uint8_t bytes[4])
 }
 
 /* CRC-32/ISO-HDLC, reflected polynomial. Complement at both API boundaries. */
+/* Update the portable ISO-HDLC CRC used by both packer and loader. */
 uint32_t crc32_update(uint32_t state, const volatile uint8_t *data, size_t size)
 {
     uint32_t crc = ~state;
@@ -34,6 +38,7 @@ uint32_t crc32_update(uint32_t state, const volatile uint8_t *data, size_t size)
     return ~crc;
 }
 
+/* Reject incompatible headers, invalid flags, out-of-range spans and bad header CRC before copying. */
 enum boot_error image_decode(const struct boot_image_header *header,
                              struct boot_image *image)
 {
@@ -91,6 +96,7 @@ enum boot_error image_decode(const struct boot_image_header *header,
 }
 
 /* A null destination checks the flash payload before the first DDR write. */
+/* Read bounded chunks through the flash abstraction while validating or copying payload bytes. */
 static enum boot_error stream(const struct boot_image *image, volatile uint8_t *dest)
 {
     static uint8_t buffer[512];
@@ -123,6 +129,7 @@ static enum boot_error stream(const struct boot_image *image, volatile uint8_t *
     return crc == image->payload_crc32 ? BOOT_OK : BAD_PAYLOAD_CRC;
 }
 
+/* Verify the payload and destination readback before reporting an executable DDR image. */
 enum boot_error image_copy(const struct boot_image *image, volatile uint8_t *dest)
 {
     enum boot_error error = stream(image, NULL);

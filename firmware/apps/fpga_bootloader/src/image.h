@@ -1,3 +1,4 @@
+/* Module: Boot image metadata and validation interface, shared by target loader and host compatibility tests. */
 #pragma once
 
 #include <stddef.h>
