@@ -1,5 +1,25 @@
 # Artix-7 CNN development platform
 
+## Embedded HTTP and inference foundation
+
+The DDR application now serves an offline drawing/upload UI at
+`http://192.168.1.50`, a health/model REST API and binary tensor uploads using
+lwIP RAW TCP. `make boot` includes this application in the existing QSPI image;
+the original BRAM UART target and bootloader interfaces are preserved.
+
+No validated MNIST weights are present. MNIST reports unavailable; the separate
+**Tensor integrity test** computes a real CRC32/pixel sum and never fabricates a
+digit prediction. The runtime supports cooperative CPU backends and an explicit
+unavailable FPGA backend. Accelerator work is a design proposal only.
+
+See [HTTP build/API/UI instructions](docs/http_server.md),
+[network validation](docs/network_validation.md),
+[runtime and weight integration](docs/inference_architecture.md),
+[acceptance evidence](docs/acceptance_report.md), and the
+[accelerator proposal](hardware/accelerator/docs/architecture.md).
+Run `make http-test`, `make http-lwip-test` (after building the BSP),
+`make http-browser-test` and `make boot-test`.
+
 ## Standalone QSPI boot
 
 The Nexys A7-100T boot target builds the BRAM loader, DDR2 lwIP firmware and a
@@ -9,14 +29,14 @@ the Vivado/Vitis 2025.2 installation. The latest validated build is
 [flash layout](docs/flash_layout.md), and [board test results](docs/boot_test_plan.md).
 For a normal power-up, set JP1 to SPI Flash. If a development PC is attached,
 disconnect any active Vivado Hardware Manager session. The DDR application
-answers ping at `192.168.1.50`.
+answers ping at `192.168.1.50`. New builds also include the HTTP application above.
 
 ## Earlier UART bring-up project
 
 Reproducible source repository for the existing Nexys A7-100T MicroBlaze UART
-system. The current application prints `MicroBlaze started!` followed by an
-incrementing counter once per second. Ethernet, lwIP, CNN inference and the
-browser interface are future work.
+system. This earlier BRAM application prints `MicroBlaze started!` followed by an
+incrementing counter once per second. Use the DDR boot application for Ethernet
+and the browser interface.
 
 Target: Digilent Nexys A7-100T, **xc7a100tcsg324-1**. Required tools: **Vivado
 2025.2 and Vitis 2025.2**, with Artix-7 device support and MicroBlaze tools.
@@ -83,10 +103,10 @@ UART settings, power, and active-low CPU reset button. Use XSDB `connect`,
 or resume it. Do not let another debugger own the same cable. Check
 `build/download.log` and the build logs for details.
 
-Planned work, in stages: EthernetLite and MII-to-RMII RTL for an external LAN8720A;
-bare-metal lwIP UDP/HTTP; an AXI CNN accelerator; then browser-based MNIST input.
-These stages need their own clock, reset, memory and timing review. No feature
-from that roadmap is implemented here. See [architecture](docs/architecture.md).
+The original roadmap in [architecture](docs/architecture.md) describes the early
+UART baseline. EthernetLite/RMII, DDR boot and the HTTP/runtime foundation are
+now implemented. Actual trained MNIST inference and an AXI accelerator remain
+future work; see the current instructions and acceptance report above.
 
 The repository contains all inputs needed to rebuild the hardware and firmware.
 The owner has not selected a repository-wide license; see [LICENSE](LICENSE).
