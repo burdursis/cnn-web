@@ -179,6 +179,21 @@ static void api_tests(void)
     for (unsigned i = 0; i < 13; ++i) ai_step(1);
     api_job_response(j, &res); assert(res.status == 200);
     printf("%.*s\n", (int)res.size, (const char *)res.body); ai_release(j);
+    /* Presentation must trust the backend class, rather than silently running
+     * a second argmax on the CPU. Deliberately disagree with the raw maximum. */
+    ai_job_t classified = {0};
+    classified.model = ai_model_find("mnist");
+    classified.backend = ai_backend_at(0);
+    classified.status = AI_OK;
+    classified.output.size = 10;
+    classified.storage.bytes[4] = 127;
+    classified.predicted_class = 7;
+    classified.has_classification = 1;
+    api_job_response(&classified, &res);
+    assert(res.status == 200 && strstr(res.buffer, "\"predicted_class\":7"));
+    classified.has_classification = 0;
+    api_job_response(&classified, &res);
+    assert(res.status == 500 && strstr(res.buffer, "missing_classification"));
 }
 static void transport_tests(void)
 {

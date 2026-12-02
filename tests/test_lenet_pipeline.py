@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Compare production FPGA scheduler/packing/epilogues with all imported vectors.
+"""Compare production FPGA scheduling/packing with all imported vectors.
 
-Only the MAC peripheral is emulated on the host. This is not hardware accuracy.
+Both MAC and vector peripherals are emulated only in the host test. This is not hardware accuracy.
 """
 import argparse
 import ast
@@ -82,7 +82,7 @@ def main():
         assert cursor==6070==len(data)
         report={"engine":"production C FPGA scheduler with host-only MMIO emulator", "hardware_test":False,
             "golden_values_matched":6070,"bulk_logits_matched":10000,"correct":int(np.count_nonzero(actual.argmax(axis=1)==labels)),
-            "total":1000,"macs_per_image":281640,"tile_cycles_per_image":9644}
+            "total":1000,"macs_per_image":281640,"mac_cycles_per_image":9644,"operator_cycles_per_image":7223,"total_cycles_per_image":16867}
         (out/"lenet-host-results.json").write_text(json.dumps(report,indent=2)+"\n")
         print(json.dumps(report))
 

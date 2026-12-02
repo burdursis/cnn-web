@@ -62,6 +62,11 @@ typedef struct ai_job {
     ai_input_t input;
     uint32_t started_ms, latency_us, cursor, crc, sum;
     uint32_t accelerated_macs, accelerator_cycles, accelerator_clock_hz;
+    /* Hardware busy cycles exclude PIO/scheduling; their sum is accelerator_cycles. */
+    uint32_t mac_cycles, operator_cycles;
+    /* Classification is supplied by the backend; API serialization never runs argmax. */
+    uint32_t predicted_class;
+    unsigned has_classification;
     const char *execution;
 
     /* Naturally aligned output storage; owned by the job until release. */

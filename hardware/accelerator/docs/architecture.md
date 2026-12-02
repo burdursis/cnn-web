@@ -2,9 +2,10 @@
 
 **Future DMA/descriptor design. This ABI is not implemented.** The running
 bring-up implementation has a distinct [ABI 0.1 PIO interface](bringup.md),
-64 MACs, bounded 8x8x256 GEMM and CPU packing/epilogues. It reuses the pinned
-pretrained model unchanged. The larger bounds, DMA, interrupts and hardware
-operators in this document are subsequent stages.
+64 MACs, bounded 8x8x256 GEMM and a [generic vector engine](full_offload.md)
+for all remaining numerical operations. CPU work is byte transfer/scheduling. It reuses the pinned
+pretrained model unchanged. The larger bounds, DMA and interrupts in this document remain future stages;
+the implemented vector register interface is separate.
 
 ## Data path and integration
 
@@ -52,12 +53,12 @@ indefinitely: limit outstanding bursts and assess contention with active HTTP.
 ## Supported envelope and stages
 
 Capability bits are authoritative. ABI compatibility does not imply operator
-availability. The first hardware demo implements generic GEMM with CPU model
-lowering/epilogues/pooling and honestly reports hybrid placement. Seven bounded
-GEMM commands cover all five LeNet MAC layers; Conv1's 576 rows are split into
-256+256+64 to retain the existing M limit. The next stage adds bias, ReLU,
-max-pool and ABI 1.1 REQUANTIZE_SHIFT. MOVE, Q31 REQUANTIZE and a generic Conv2D
-frontend are independently capability-gated; absent operations fail explicitly.
+availability. The initial bring-up demo used CPU epilogues. The current PIO
+profile offloads input conversion, affine/ReLU, pooling and argmax as described
+in [complete numerical offload](full_offload.md). This future descriptor design
+would combine those operations with larger GEMM bounds and DDR transfers.
+MOVE, Q31 REQUANTIZE and a generic Conv2D frontend remain independently
+capability-gated; absent operations fail explicitly.
 Later models must fit the same bounds
 or be rejected. No grouped/depthwise conv, dilation, arbitrary rank or floating
 point is promised in ABI 1.1.

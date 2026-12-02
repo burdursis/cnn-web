@@ -2,8 +2,8 @@
 
 The Nexys A7-100T recognizes handwritten MNIST digits using pretrained LeNet
 parameters and a reusable 64-MAC INT8 accelerator. MicroBlaze manages networking
-and model scheduling. Every convolution and dense-layer multiply-accumulate
-runs on the FPGA. No training or parameter requantization is performed.
+and model scheduling. Every numerical operation, from input Q1.7 conversion through convolution,
+dense layers, bias/quantization, ReLU, pooling and argmax, runs on the FPGA. No training or parameter requantization is performed.
 
 ## Source map
 
@@ -17,7 +17,7 @@ Firmware paths below are relative to `firmware/apps/ddr_firmware/src/`.
 | `api/api_routes.c` | Request validation, model submission and JSON serialization |
 | `inference/inference.c` | Backend selection, job lifetime, deadlines and cancellation |
 | `inference/model_registry.c` | Model IDs, tensor shapes, dtypes and quantization metadata |
-| `inference/fpga_backend.c` | LeNet-to-GEMM lowering, operand packing and CPU epilogues |
+| `inference/fpga_backend.c` | Tensor addressing, byte transfers and MAC/vector scheduling |
 | `inference/ai_tile_io.h` | Named register offsets and control/status bits |
 | `inference/ai_tile_io.c` | MMIO access through the XSA-generated base address |
 | `web/app.js` | Drawing, presets, API requests, predictions and timing displays |
@@ -25,6 +25,7 @@ Firmware paths below are relative to `firmware/apps/ddr_firmware/src/`.
 
 `hardware/accelerator/rtl/ai_tile_core.sv` contains the generic MAC array and
 AXI-Lite interface. `ai_tile_axi.v` is its Vivado block-design wrapper.
+`ai_ops_core.sv` and `ai_ops_axi.v` implement/wrap the generic vector engine.
 `tools/accelerator_build.py` builds the isolated hardware/BSP/firmware and flash
 package. The original boot build remains available.
 
@@ -42,13 +43,14 @@ flowchart TD
     JOB[Runtime job and deadline management]
     MODEL[LeNet adapter: tensor addressing and tile packing]
     FPGA[Generic 8x8 signed INT8 MAC array]
-    CPU[MicroBlaze: bias, ASR7, saturation, ReLU and pooling]
+    OPS[FPGA vector engine: input conversion, bias, ASR7, clamp, ReLU, pool, argmax]
     JSON[Signed logits, prediction and timings]
     UI -->|784 raw UINT8 bytes| HTTP --> API --> JOB --> MODEL
     MODEL -->|AXI-Lite PIO: operands and M/N/K| FPGA
-    FPGA -->|INT32 results| CPU
-    CPU -->|next layer| MODEL
-    CPU -->|final layer| JSON --> UI
+    FPGA -->|INT32 words copied by adapter| OPS
+    MODEL -->|bytes and operator commands| OPS
+    OPS -->|activation bytes for next layer| MODEL
+    OPS -->|final logits and hardware class| JSON --> UI
 ```
 
 The browser performs no neural inference. HTTP routes do not interpret layers
@@ -73,21 +75,16 @@ MicroBlaze lowers convolution windows into A rows and weights into B columns.
 This version uses programmed I/O (PIO), not DMA. Operand packing and MMIO
 transfers dominate full inference latency; core-active time is much smaller.
 
-The cooperative adapter advances through these phases:
+The cooperative adapter transfers raw input to hardware conversion, then packs
+A/B operands, starts each MAC tile, transfers its INT32 results and biases to
+the affine operator, and copies the resulting INT8 activation bytes. After each
+convolution it gathers four bytes per pool output for the hardware MAX4 operator.
+The final logits are submitted to hardware ARGMAX; the API uses that class.
 
-```text
-INPUT -> LOAD_B -> LOAD_A -> START_TILE -> WAIT_TILE -> READ_C
-                    ^                                  |
-                    +----------- next tile ------------+
-
-After each convolution: POOL, then the next layer.
-After the final dense layer: return ten signed logits.
-```
-
-Each `step()` handles at most 16 operand words/results or 32 pooling outputs,
-then returns to the network main loop. There are two software job slots and
-one physical FPGA engine. A second FPGA owner receives `busy`. The separate
-CRC32/pixel-sum CPU diagnostic checks transport integrity and is not inference.
+Each data-transfer slice handles at most 16 packed words or accumulator
+transfers, then returns to the network main loop. There are two software job
+slots and one owner of the paired FPGA engines. A second FPGA owner receives
+`busy`. The separate CRC32/pixel-sum CPU diagnostic checks transport integrity.
 
 ## Model and arithmetic
 
@@ -118,8 +115,9 @@ Native 28x28 uploads retain pixel positions; drawing normalization is a UI
 convenience rather than a claimed step in the original training pipeline.
 
 Each image requires 281,640 MACs and 116 tile commands. Including operand
-pipeline cycles, the core reports 9,644 cycles, or 96.44 microseconds at 100 MHz.
-This is not the complete inference or HTTP-request duration.
+pipeline cycles, the MAC core reports 9,644 cycles. The vector engine adds
+7,223 cycles, totaling 16,867 cycles or 168.67 microseconds at 100 MHz.
+This excludes transfers, scheduling and HTTP-request duration.
 
 ### Why FPGA compute time stays constant
 
@@ -136,13 +134,14 @@ change accumulator results, not the number of clocks.
 | FC3 | 2 | 84 | 170 |
 | Total | 116 | | 9,644 |
 
-The backend reads each completed command's hardware counter at `AI_TILE_CYCLES`
-and sums it. The browser divides that sum by the reported 100 MHz clock:
-`9644 / 100000000 * 1000000 = 96.44 us`. The display is therefore constant for
-this model even though it is based on real counter reads. PIO transfers, input
-conversion, CPU epilogues, network traffic and browser scheduling are excluded
-from the core counter, so inference and total-request times can vary. A model
-with different M/N/K or a future engine with conditional execution may differ.
+The backend reads each completed MAC/vector command's hardware cycle counter
+and accumulates them separately and together. The browser divides their total
+by the reported 100 MHz clock: `16867 / 100000000 * 1000000 = 168.67 us`.
+This remains constant for the fixed graph even though it comes from counter
+reads. PIO transfers, tensor addressing, network traffic and browser scheduling
+are excluded, so inference and total-request times vary. The vector engine's
+123 commands use count+5 cycles each; the detailed breakdown and exact arithmetic
+are in [complete numerical offload](../hardware/accelerator/docs/full_offload.md).
 
 ## Platform and boot
 
@@ -151,7 +150,8 @@ with different M/N/K or a future engine with conditional execution may differ.
 | FPGA | Artix-7 XC7A100T; MicroBlaze and tile at 100 MHz |
 | BRAM | 128 KiB for loader and interrupt-vector forwarding |
 | DDR2 | 128 MiB at `0x80000000..0x87FFFFFF` |
-| AI64 | Data-only `0x44B00000..0x44B0FFFF`, ABI 0.1 PIO |
+| AI64 MAC | Data-only `0x44B00000..0x44B0FFFF`, ABI 0.1 PIO |
+| AIOP vector | Data-only `0x44B10000..0x44B1FFFF`, ABI 0.1 PIO |
 | Cache | 4 KiB instruction cache over DDR; data cache disabled |
 | Network | Preserved EthernetLite/LAN8720A and lwIP RAW stack |
 | HTTP | Configurable example default: `http://192.168.1.50` |
@@ -201,12 +201,12 @@ authentic preset and press **Predict digit**. The original `make boot` and
 
 | Display | Meaning |
 |---|---|
-| Inference time | On-board preparation, FPGA work and CPU epilogues; 1 ms resolution |
+| Inference time | On-board transfers, command scheduling and FPGA work; 1 ms resolution |
 | FPGA compute | Active core cycles divided by the reported clock frequency |
 | Total request | Browser wall time including HTTP transfer |
 | Equivalent FPS | Reciprocal of this request's duration, not sustained batch throughput |
 
-The production C scheduler/epilogues with test-only MAC emulation match all
+The production C scheduler with test-only MAC/vector emulation matches all
 6,070 golden intermediate values and 10,000 logits for the fixed 1,000-image
 subset. Host correctness is 982/1,000. This is separate from physical FPGA
 accuracy; interrupted board runs are not complete measurements.
@@ -219,7 +219,7 @@ make http-browser-test
 python3 tools/test_mnist_board.py --count 1000
 ```
 
-See the [physical acceptance report](../hardware/accelerator/docs/acceptance_report.md),
+See the [physical acceptance report](../hardware/accelerator/docs/full_offload_acceptance.md),
 [register/build details](../hardware/accelerator/docs/bringup.md), and
 [parameter inventory](../models/mnist_lenet5/README.md). Future models need
 validated metadata, parameters and lowering adapters. The same bounded GEMM

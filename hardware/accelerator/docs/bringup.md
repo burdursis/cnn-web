@@ -3,14 +3,15 @@
 This implementation follows the user's subsequent request to move directly to
 FPGA inference. It uses the pinned pretrained LeNet parameters without training
 or requantization. All 281,640 convolution/dense products run in our generic
-64-MAC RTL. MicroBlaze converts raw pixels, packs operands, adds bias, applies
-floor ASR7/saturation/ReLU, pools and selects the signed maximum. There is no
+64-MAC RTL. The generic vector engine converts raw pixels, adds bias, applies floor
+ASR7/saturation/ReLU, pools and selects the signed maximum. MicroBlaze only
+packs/transfers bytes and schedules commands. There is no
 production CPU CNN fallback. The separate CRC32 diagnostic remains available.
 
 The earlier [architecture](architecture.md) describes a future DMA/descriptor
 interface. **Bring-up ABI 0.1 is deliberately distinct from proposed ABI 1.1.**
-There is no DMA, accelerator interrupt, graph interpreter or hardware pooling in
-this version. Future models can use the same bounded GEMM tile by implementing a
+There is no DMA, accelerator interrupt or autonomous graph interpreter in
+this version. All numerical model operators run in RTL. Future models can use the same bounded GEMM tile by implementing a
 model adapter; this is not an arbitrary-model loader.
 
 ## Hardware and arithmetic
@@ -24,12 +25,16 @@ No weights, convolution dimensions, class count or layer order are in RTL.
 
 LeNet uses 116 tiles: 72 Conv1, 16 Conv2, 15 FC1, 11 FC2 and 2 FC3. The total is
 9,528 product cycles plus 116 pipeline cycles = **9,644 core cycles/image**.
-At 100 MHz this is 96.44 microseconds of core activity, **not** full inference
-latency. PIO, uncached data reads, tensor packing, epilogues and network work
+The vector engine adds 7,223 cycles for preprocessing, affine/ReLU, pooling
+and classification. Combined numerical work is **16,867 cycles, 168.67 us**
+at 100 MHz, excluding full inference latency. PIO, uncached data reads,
+tensor addressing and network work
 dominate this first demo. Dense layers use only one of eight rows.
 
 The accelerator extends a copy of the preserved boot BD. Control is mapped at
-**0x44B00000..0x44B0FFFF**, data only, through SmartConnect M06. The existing
+**0x44B00000..0x44B0FFFF**, data only, through SmartConnect M06. The vector engine is data-only at
+**0x44B10000..0x44B1FFFF** through M07. See its
+[operator register map and pipeline](full_offload.md). The existing
 DDR range, Ethernet interrupt, PHY, reset, pins, QSPI interface and clocks are
 preserved. A 4 KiB MicroBlaze instruction cache covers DDR only
 (0x80000000..0x87FFFFFF), via a third SmartConnect input; data cache stays off.
@@ -83,21 +88,21 @@ applies. The result is ten signed INT8 Q1.7 logits, not probabilities.
 
 `fpga_backend.c` owns two 4 KiB activation buffers and one physical engine. Its
 admission hook rejects a second FPGA owner before borrowing the input. Each
-cooperative call handles at most 16 operand words/results or 32 pooling outputs;
+cooperative call handles at most 16 packed words or accumulator transfers;
 network input and lwIP timers run between calls. Five-second timeout and
-disconnect cancellation issue ABORT before freeing request storage. Diagnostic
+disconnect cancellation issue ABORT to both engines before freeing request storage. Diagnostic
 CPU work can still run in the other runtime job slot.
 
 The backend probes ID, ABI and capabilities before advertising MNIST available.
-An older preserved boot bitstream has no AI64 base macro in its BSP, so builds
+An older preserved boot bitstream has no pair of MAC/vector base macros in its BSP, so builds
 against it remain safe and advertise MNIST unavailable. No MMIO probe is emitted
 in that build. Use the matched bitstream and ELF from this build for inference.
 
 `GET /examples.json` contains ten labeled, authentic raw MNIST examples. Preset
 selection sends those exact 784 bytes. Native 28x28 image uploads preserve pixel
 positions; other uploads/drawings use the documented UI normalization. The API
-reports `execution: fpga-mac-cpu-epilogue-pio`, `accelerated_macs`, and
-`accelerator_cycles`; signed score bars are labeled logits. Raw input transport
+reports `execution: fpga-all-operators-pio`, `accelerated_macs`, and
+`accelerator_cycles`, `mac_cycles` and `operator_cycles`; signed score bars are labeled logits. Raw input transport
 is UINT8, while internal values and output logits use Q1.7 scale 1/128.
 The result panel shows on-board inference milliseconds, FPGA active
 microseconds (cycles / reported `accelerator_clock_hz`), browser-measured total
@@ -170,8 +175,8 @@ python3 tools/test_http_board.py --mnist --report build/accelerator/http-board-r
 python3 tests/test_live_browser.py --mnist
 ```
 
-The host reference runs the **production C scheduler, packing and epilogues**,
-substituting only test-only software MMIO/MACs. ASan/UBSan compare all 6,070
+The host reference runs the **production C scheduler and packing**, substituting
+only test-only emulation of MAC and vector MMIO. ASan/UBSan compare all 6,070
 intermediate golden values and all 10,000 logits across 1,000 authentic images
 with the pinned numerical oracle. It measures 982/1,000 correct on that fixed
 subset. This host result must not be represented as hardware accuracy.
@@ -181,4 +186,5 @@ The host scheduler tests also inject a hardware error, hold the engine busy,
 cancel during execution and trigger its deadline, verifying abort and reuse.
 The board test compares actual HTTP logits and counters for every image while
 concurrently requesting health. See its generated report for separately measured
-hardware accuracy and full latency. No full 10,000-image accuracy is claimed.
+hardware accuracy and full latency. See [physical acceptance](full_offload_acceptance.md).
+No full 10,000-image accuracy is claimed.

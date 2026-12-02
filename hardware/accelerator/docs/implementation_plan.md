@@ -1,6 +1,6 @@
 # Pretrained LeNet-5 on a reusable 64-MAC accelerator
 
-Updated 2 December 2026. The initial plan/import audit is complete. The user
+Updated 3 December 2026. The initial plan/import audit is complete. The user
 then requested direct FPGA execution. A generic 64-MAC PIO core, cooperative
 MicroBlaze adapter, signed-logit API and authentic browser presets are now
 implemented. See [current bring-up interface and validation](bringup.md).
@@ -9,11 +9,13 @@ isolated build and matched BSP. Hardware acceptance is recorded separately from
 the host numerical audit.
 
 The fastest-demo sequence now uses a **host-only C/MMIO reference**, then actual
-FPGA MAC execution with CPU epilogues. A production CPU CNN fallback is deferred.
+complete numerical FPGA execution using the generic MAC and vector engines. A production CPU CNN fallback is deferred.
 The **implemented ABI is 0.1 PIO**, with M,N<=8 and K<=256. The DMA/descriptor
 ABI 1.1, seven-command lowering and memory plan below remain future proposals;
 they are not the implemented register contract. PIO uses 116 tile invocations
-and 9,644 core cycles/image, including operand pipeline cycles.
+and 9,644 MAC cycles/image, including operand pipeline cycles. The vector
+engine adds 7,223 cycles, totaling 16,867 numerical cycles (168.67 us at 100 MHz).
+See [full operator offload](full_offload.md) for the implemented second engine.
 
 ## Fixed source and rules
 
@@ -151,7 +153,9 @@ or a separately provisioned simulator can run the upstream RTL oracle later.
 
 The original P1/P2 sequence would establish a software fallback and oracle;
 the subsequent direct-FPGA request defers the production CPU CNN backend.
-P3–P5 use PIO first, with the host MMIO emulator as the numerical oracle. P6 improves throughput after the working hardware demo. Do not delay the
+P3–P5 use PIO first, with the host MMIO emulator as the numerical oracle. The later all-operator request adds P6 numerical operations through a separate
+generic vector engine, including input conversion and argmax. DMA and further
+throughput work remain deferred. Do not delay the
 first correct demo for softmax, new training, arbitrary graph import or a fully
 general compiler. Do not describe the P5 hybrid execution as all-operator RTL.
 

@@ -28,8 +28,35 @@ enum { AI_TILE_START = 1, AI_TILE_CLEAR = 2, AI_TILE_ABORT = 4 };
 
 enum { AI_TILE_BUSY = 1, AI_TILE_DONE = 2, AI_TILE_ERROR = 4 };
 
+/* Vector ABI 0.1: reusable numerical operators beside the 64-MAC tile.
+ * Input/output bytes are packed little endian. Affine inputs are INT32 words;
+ * biases are signed INT8 bytes. MAX4 consumes one four-byte word per output. */
+enum {
+    AI_OP_ID = 0x00,
+    AI_OP_ABI = 0x04,
+    AI_OP_CAPABILITIES = 0x08,
+    AI_OP_CONTROL = 0x0c,
+    AI_OP_STATUS = 0x10,
+    AI_OP_OPCODE = 0x14,
+    AI_OP_COUNT = 0x18,
+    AI_OP_CONFIG = 0x1c,
+    AI_OP_CYCLES = 0x20,
+    AI_OP_ARGMAX_INDEX = 0x28,
+    AI_OP_INPUT = 0x1000,
+    AI_OP_BIAS = 0x2000,
+    AI_OP_OUTPUT = 0x3000
+};
+
+/* AFFINE adds signed bias*2^shift, floors the shift, clamps, then optionally
+ * rectifies. Shift occupies config bits 0..4; LeNet always supplies seven. */
+enum { AI_OP_U8_Q17 = 1, AI_OP_AFFINE = 2, AI_OP_MAX4 = 3, AI_OP_ARGMAX = 4 };
+
+enum { AI_OP_RELU = 1u << 8 };
+
 /* An older BSP without this peripheral reports unavailable without accessing MMIO. */
 int ai_tile_present(void);
 uint32_t ai_tile_read(uint32_t offset);
 void ai_tile_write(uint32_t offset, uint32_t value);
+uint32_t ai_ops_read(uint32_t offset);
+void ai_ops_write(uint32_t offset, uint32_t value);
 #endif

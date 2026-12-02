@@ -1,143 +1,109 @@
-/* Module: LeNet adapter for the generic GEMM tile. Software handles layer order and epilogues;
- * every model MAC is computed by FPGA. */
+/* Complete hardware inference adapter for the reusable MAC/vector engines.
+ * MicroBlaze performs byte movement, address generation and command scheduling
+ * only. Input rescaling, all MACs, bias/ASR/saturation/ReLU, pooling and argmax
+ * execute in RTL. There is no numerical CPU fallback for the MNIST model. */
 #include "backend.h"
-/* Software adapter from LeNet to the generic GEMM engine. Layer order and tensor addressing
- * live here; the RTL computes only A x B. Each step performs bounded work and returns to the
- * main loop so MicroBlaze can continue servicing lwIP and HTTP. */
 #include "ai_tile_io.h"
 #include "lenet_weights.h"
 #include <string.h>
 #if defined(__MICROBLAZE__)
 #include "xparameters.h"
 #endif
-#if defined(XPAR_AI_TILE_0_BASEADDR) || defined(AI_TILE_EMULATE)
+/* A matched BSP must expose both engines. Host MMIO exists only in tests. */
+#if (defined(XPAR_AI_TILE_0_BASEADDR) && defined(XPAR_AI_OPS_0_BASEADDR)) ||                       \
+    defined(AI_TILE_EMULATE)
 #define FPGA_COMPILED 1
 #else
 #define FPGA_COMPILED 0
 #endif
 
-/* Single physical engine, single owner. No CPU multiply fallback. Programmed
- * I/O scratch means hardware never accesses HTTP/job/DDR buffers asynchronously. */
-typedef enum { INPUT, LOAD_B, LOAD_A, START_TILE, WAIT_TILE, READ_C, POOL } phase_t;
+/* State transitions return to the main loop between bounded transfers.
+ * MAC_WAIT and OP_WAIT poll distinct peripherals without blocking Ethernet. */
+typedef enum {
+    INPUT_LOAD,
+    LOAD_B,
+    LOAD_A,
+    MAC_START,
+    MAC_WAIT,
+    ACC_LOAD,
+    BIAS_LOAD,
+    OP_WAIT,
+    OP_READ,
+    POOL_LOAD,
+    ARGMAX_LOAD
+} phase_t;
 
+/* One owner shares two activation buffers across the graph. src names the
+ * current layer input; the other buffer receives affine outputs. Pooling
+ * writes back to src, so its output can feed the next convolution directly. */
 static struct {
     ai_job_t *owner;
-    /* Read from src and write to 1-src. Preserve NHWC order for dense-layer flattening. */
     int8_t act[2][4096];
-    /* M is the output spatial position, N the output channel, and K the full dot-product
-     * length. base_m/base_n select the tile origin; tm/tn are active rows/columns. cursor
-     * tracks bounded copying and result reads across calls. */
     unsigned src, layer, base_m, base_n, tm, tn, k, cursor, words;
     unsigned kernel_offset[256], row_offset[8], io_row, io_k;
+    unsigned op, op_count, pool_base, pool_batch;
     phase_t phase;
 } context;
 #ifdef AI_TILE_EMULATE
-/* Host-only layer tracing for comparison with the imported golden fixtures. */
 extern void ai_tile_trace(unsigned stage, const int8_t *data, unsigned count);
 #define TRACE(stage, data, count) ai_tile_trace(stage, data, count)
 #else
 #define TRACE(stage, data, count) ((void)0)
 #endif
 
-/* Accept only the validated model when the matching hardware ABI is present. */
-static int supports(const ai_model_t *m)
+/* Both hardware interfaces must be present; old MAC-only BSPs stay unavailable. */
+static int supports(const ai_model_t *model)
 {
-    return m && !strcmp(m->id, "mnist") && ai_tile_present();
+    return model && !strcmp(model->id, "mnist") && ai_tile_present();
 }
 
-/* Serialize access to the one physical MAC engine before borrowing an HTTP buffer. */
+/* Admission serializes the pair of physical engines across runtime jobs. */
 static int ready(void)
 {
     return context.owner == NULL;
 }
 
-/* Precompute OIHW reduction offsets into NHWC input storage. */
+/* Precompute im2col addresses, without changing activation values. */
 static void kernel_offsets(void)
 {
-    /* Convolution weights use OIHW layout: K iterates input channel, kernel row, then kernel
-     * column. Precompute offsets to avoid integer division for every operand byte. */
-    const lenet_layer_t *l = &lenet_layers[context.layer];
-    unsigned k = 0;
-    if (!l->kernel) {
-        for (; k < l->in_c; ++k)
-            context.kernel_offset[k] = k;
+    const lenet_layer_t *layer = &lenet_layers[context.layer];
+    unsigned index = 0;
+    if (!layer->kernel) {
+        for (; index < layer->in_c; ++index)
+            context.kernel_offset[index] = index;
     } else {
-        for (unsigned c = 0; c < l->in_c; ++c)
-            for (unsigned y = 0; y < l->kernel; ++y)
-                for (unsigned x = 0; x < l->kernel; ++x)
-                    context.kernel_offset[k++] = (y * l->in_w + x) * l->in_c + c;
+        for (unsigned c = 0; c < layer->in_c; ++c)
+            for (unsigned y = 0; y < layer->kernel; ++y)
+                for (unsigned x = 0; x < layer->kernel; ++x)
+                    context.kernel_offset[index++] = (y * layer->in_w + x) * layer->in_c + c;
     }
 }
 
-/* Select active tail dimensions and spatial offsets for the next bounded GEMM tile. */
+/* M indexes output positions, N channels, K the complete reduction. */
 static void tile_shape(void)
 {
-    /* Tail tiles may contain fewer than eight rows or columns. Do not pad the logical tensor. */
-    const lenet_layer_t *l = &lenet_layers[context.layer];
-    unsigned rows = l->out_h * l->out_w;
+    const lenet_layer_t *layer = &lenet_layers[context.layer];
+    unsigned rows = layer->out_h * layer->out_w;
     context.tm = rows - context.base_m;
     if (context.tm > 8)
         context.tm = 8;
-    context.tn = l->out_c - context.base_n;
+    context.tn = layer->out_c - context.base_n;
     if (context.tn > 8)
         context.tn = 8;
-    context.k = l->kernel ? l->in_c * l->kernel * l->kernel : l->in_c;
+    context.k = layer->kernel ? layer->in_c * layer->kernel * layer->kernel : layer->in_c;
     context.words = (context.k + 3) / 4;
-    context.cursor = 0;
-    context.io_row = context.io_k = 0;
-    for (unsigned r = 0; r < context.tm; ++r) {
-        unsigned position = context.base_m + r;
-        context.row_offset[r] =
-            l->kernel ? ((position / l->out_w) * l->in_w + position % l->out_w) * l->in_c : 0;
+    context.cursor = context.io_row = context.io_k = 0;
+    for (unsigned row = 0; row < context.tm; ++row) {
+        unsigned position = context.base_m + row;
+        context.row_offset[row] =
+            layer->kernel
+                ? ((position / layer->out_w) * layer->in_w + position % layer->out_w) * layer->in_c
+                : 0;
     }
 }
 
-/* Claim the engine, initialize activation state and record the shared clock frequency. */
-static ai_status_t start(ai_job_t *j)
-{
-    if (context.owner)
-        return AI_BUSY; /* Runtime retains no borrowed buffer on rejection. */
-    if (!ai_tile_present())
-        return AI_UNSUPPORTED;
-    memset(&context, 0, sizeof context);
-    context.owner = j;
-    context.phase = INPUT;
-    kernel_offsets();
-    j->execution = "fpga-mac-cpu-epilogue-pio";
-    /* The tile and MicroBlaze share clk_wiz_1/clk_out1 in this hardware ABI. */
-#if defined(XPAR_MICROBLAZE_FREQ)
-    j->accelerator_clock_hz = XPAR_MICROBLAZE_FREQ;
-#elif defined(AI_TILE_EMULATE)
-    j->accelerator_clock_hz = 100000000;
-#endif
-    ai_tile_write(AI_TILE_CONTROL, AI_TILE_ABORT);
-    return AI_BUSY;
-}
-
-/* Read an activation through precomputed spatial and reduction offsets. */
-static int8_t input_at(unsigned row, unsigned k)
-{
-    return context.act[context.src][context.row_offset[row] + context.kernel_offset[k]];
-}
-
-/* Apply portable floor ASR7, INT8 saturation and optional hidden-layer ReLU. */
-static int8_t quantize(int32_t value, unsigned relu)
-{
-    /* Match the source ASR7 rule: round negative values toward negative infinity, not zero.
-     * For example, -129 / 128 becomes -2. Bias has already been converted to accumulator
-     * scale. Saturate once, after the full K reduction. */
-    int64_t wide = value;
-    int32_t q = wide >= 0 ? (int32_t)(wide / 128) : (int32_t)(-((-wide + 127) / 128));
-    if (q > 127)
-        q = 127;
-    if (q < -128)
-        q = -128;
-    if (relu && q < 0)
-        q = 0;
-    return (int8_t)q;
-}
-
-/* Advance the static graph and prepare the first tile of the next layer. */
+/* The caller has already selected the next input buffer. Reset tile/address
+ * state; a new layer must load its own immutable weights before its first MAC. */
 static void next_layer(void)
 {
     ++context.layer;
@@ -147,160 +113,353 @@ static void next_layer(void)
     context.phase = LOAD_B;
 }
 
-/* Advance one bounded state-machine slice, returning AI_BUSY until all layers complete. */
-static ai_status_t step(ai_job_t *j)
+/* PIO commands never access HTTP/DDR buffers asynchronously. Abort both units
+ * before relinquishing the owner, including cancellation during vector work. */
+static void abort_engines(void)
 {
-    const lenet_layer_t *l = &lenet_layers[context.layer];
-    if (context.owner != j)
+    ai_tile_write(AI_TILE_CONTROL, AI_TILE_ABORT);
+    ai_ops_write(AI_OP_CONTROL, AI_TILE_ABORT);
+}
+
+/* A terminal error leaves neither engine touching state owned by the job. */
+static ai_status_t fail(void)
+{
+    abort_engines();
+    context.owner = NULL;
+    return AI_ERROR;
+}
+
+/* Start with raw input bytes and a clean hardware state. The runtime has
+ * initialized per-job counters; only completed commands contribute to them. */
+static ai_status_t start(ai_job_t *job)
+{
+    if (context.owner)
         return AI_BUSY;
-    if (context.phase == INPUT) {
-        /* HTTP carries raw uint8 pixels. Do not crop or center authentic presets. This
-         * conversion matches the source round(float32(pixel/255)*127) for every uint8 value. */
-        unsigned end = context.cursor + 64;
-        if (end > 784)
-            end = 784;
-        const uint8_t *input = j->input.data;
-        for (; context.cursor < end; ++context.cursor)
-            context.act[0][context.cursor] = (int8_t)((127u * input[context.cursor] + 127u) / 255u);
-        if (end == 784) {
-            tile_shape();
-            context.phase = LOAD_B;
+    if (!ai_tile_present())
+        return AI_UNSUPPORTED;
+    memset(&context, 0, sizeof context);
+    context.owner = job;
+    context.phase = INPUT_LOAD;
+    kernel_offsets();
+    job->execution = "fpga-all-operators-pio";
+#if defined(XPAR_MICROBLAZE_FREQ)
+    job->accelerator_clock_hz = XPAR_MICROBLAZE_FREQ;
+#elif defined(AI_TILE_EMULATE)
+    job->accelerator_clock_hz = 100000000;
+#endif
+    abort_engines();
+    return AI_BUSY;
+}
+
+/* Launch a bounded generic operator. The imported fractional shift remains 7;
+ * opcode/configuration are explicit, with no automatic rescaling or fallback. */
+static void launch_operator(unsigned opcode, unsigned count, unsigned configuration)
+{
+    context.op = opcode;
+    context.op_count = count;
+    context.cursor = 0;
+    ai_ops_write(AI_OP_OPCODE, opcode);
+    ai_ops_write(AI_OP_COUNT, count);
+    ai_ops_write(AI_OP_CONFIG, configuration);
+    ai_ops_write(AI_OP_CONTROL, AI_TILE_START);
+    context.phase = OP_WAIT;
+}
+
+/* Copy raw HTTP bytes unchanged. The vector engine performs uint8 -> Q1.7. */
+static void step_input(const ai_job_t *job)
+{
+    const uint8_t *pixels = job->input.data;
+    for (unsigned budget = 0; budget < 16 && context.cursor < 196; ++budget, ++context.cursor) {
+        uint32_t packed = 0;
+        for (unsigned b = 0; b < 4; ++b)
+            packed |= (uint32_t)pixels[context.cursor * 4 + b] << (b * 8);
+        ai_ops_write(AI_OP_INPUT + context.cursor * 4, packed);
+    }
+    if (context.cursor == 196)
+        launch_operator(AI_OP_U8_Q17, 784, 0);
+}
+
+/* Pack operands only. Index arithmetic lowers OIHW weights and NHWC tensors
+ * into the generic outer-product layout; it is not numerical convolution. */
+static void step_operands(void)
+{
+    const lenet_layer_t *layer = &lenet_layers[context.layer];
+    unsigned loading_weights = context.phase == LOAD_B;
+    unsigned limit = (loading_weights ? context.tn : context.tm) * context.words;
+    for (unsigned budget = 0; budget < 16 && context.cursor < limit; ++budget, ++context.cursor) {
+        unsigned bank = context.io_row, offset = context.io_k;
+        uint32_t packed = 0;
+        for (unsigned b = 0; b < 4 && offset + b < context.k; ++b) {
+            int8_t value = loading_weights
+                               ? layer->weights[(context.base_n + bank) * context.k + offset + b]
+                               : context.act[context.src][context.row_offset[bank] +
+                                                          context.kernel_offset[offset + b]];
+            packed |= (uint32_t)(uint8_t)value << (b * 8);
         }
-    } else if (context.phase == LOAD_B || context.phase == LOAD_A) {
-        /* B banks hold weights by output channel; A banks hold activations by spatial
-         * position. Pack four INT8 bytes into one little-endian word. Return to network
-         * processing after at most 16 words. */
-        unsigned rows = context.phase == LOAD_B ? context.tn : context.tm;
-        unsigned limit = rows * context.words;
-        for (unsigned budget = 0; budget < 16 && context.cursor < limit;
-             ++budget, ++context.cursor) {
-            unsigned row = context.io_row, k = context.io_k;
-            uint32_t packed = 0;
-            for (unsigned b = 0; b < 4 && k + b < context.k; ++b) {
-                int8_t v = context.phase == LOAD_B
-                               ? l->weights[(context.base_n + row) * context.k + k + b]
-                               : input_at(row, k + b);
-                packed |= (uint32_t)(uint8_t)v << (b * 8);
+        ai_tile_write(
+            (loading_weights ? AI_TILE_B : AI_TILE_A) + bank * AI_TILE_BANK_BYTES + offset, packed);
+        context.io_k += 4;
+        if (context.io_k >= context.k) {
+            context.io_k = 0;
+            ++context.io_row;
+        }
+    }
+    if (context.cursor == limit) {
+        context.cursor = context.io_row = context.io_k = 0;
+        context.phase = loading_weights ? LOAD_A : MAC_START;
+    }
+}
+
+/* Transfer completed INT32 sums without adding bias or quantizing in C. */
+static void step_accumulators(void)
+{
+    unsigned count = context.tm * context.tn;
+    for (unsigned budget = 0; budget < 16 && context.cursor < count; ++budget, ++context.cursor) {
+        unsigned row = context.cursor / context.tn, col = context.cursor % context.tn;
+        uint32_t bits = ai_tile_read(AI_TILE_C + (row * 8 + col) * 4);
+        ai_ops_write(AI_OP_INPUT + context.cursor * 4, bits);
+    }
+    if (context.cursor == count) {
+        context.cursor = 0;
+        context.phase = BIAS_LOAD;
+    }
+}
+
+/* Replicate the matching immutable bias byte for each output. The engine
+ * performs bias*128, full-precision addition, ASR7, saturation and optional ReLU. */
+static void step_biases(void)
+{
+    const lenet_layer_t *layer = &lenet_layers[context.layer];
+    unsigned count = context.tm * context.tn, words = (count + 3) / 4;
+    for (unsigned budget = 0; budget < 16 && context.cursor < words; ++budget, ++context.cursor) {
+        uint32_t packed = 0;
+        for (unsigned b = 0; b < 4 && context.cursor * 4 + b < count; ++b) {
+            unsigned col = (context.cursor * 4 + b) % context.tn;
+            packed |= (uint32_t)(uint8_t)layer->biases[context.base_n + col] << (b * 8);
+        }
+        ai_ops_write(AI_OP_BIAS + context.cursor * 4, packed);
+    }
+    if (context.cursor == words)
+        launch_operator(AI_OP_AFFINE, count, 7u | (context.layer != 4 ? AI_OP_RELU : 0u));
+}
+
+/* NHWC pool output contains one byte per channel at each half-sized position. */
+static unsigned pooled_count(void)
+{
+    const lenet_layer_t *layer = &lenet_layers[context.layer];
+    return (layer->out_w / 2) * (layer->out_h / 2) * layer->out_c;
+}
+
+/* MAX4 accepts at most 256 output windows in its private word scratch. */
+static void prepare_pool(void)
+{
+    context.pool_batch = pooled_count() - context.pool_base;
+    if (context.pool_batch > 256)
+        context.pool_batch = 256;
+    context.cursor = 0;
+    context.phase = POOL_LOAD;
+}
+
+/* Gather four spatial samples without comparing them. MAX4 in RTL performs
+ * the signed maximum; NHWC channel positions are preserved by address mapping. */
+static void step_pool(void)
+{
+    const lenet_layer_t *layer = &lenet_layers[context.layer];
+    unsigned width = layer->out_w / 2;
+    const int8_t *input = context.act[1 - context.src];
+    for (unsigned budget = 0; budget < 16 && context.cursor < context.pool_batch;
+         ++budget, ++context.cursor) {
+        unsigned index = context.pool_base + context.cursor;
+        unsigned channel = index % layer->out_c, position = index / layer->out_c;
+        unsigned offset =
+            ((position / width) * 2 * layer->out_w + (position % width) * 2) * layer->out_c +
+            channel;
+        uint32_t packed = (uint8_t)input[offset];
+        packed |= (uint32_t)(uint8_t)input[offset + layer->out_c] << 8;
+        packed |= (uint32_t)(uint8_t)input[offset + layer->out_w * layer->out_c] << 16;
+        packed |= (uint32_t)(uint8_t)input[offset + (layer->out_w + 1) * layer->out_c] << 24;
+        ai_ops_write(AI_OP_INPUT + context.cursor * 4, packed);
+    }
+    if (context.cursor == context.pool_batch)
+        launch_operator(AI_OP_MAX4, context.pool_batch, 0);
+}
+
+/* Reuse B across all spatial M tiles before advancing the channel group. */
+static void complete_tile(void)
+{
+    const lenet_layer_t *layer = &lenet_layers[context.layer];
+    context.base_m += context.tm;
+    unsigned reload_weights = 0;
+    if (context.base_m == layer->out_h * layer->out_w) {
+        context.base_m = 0;
+        context.base_n += context.tn;
+        reload_weights = 1;
+    }
+    if (context.base_n != layer->out_c) {
+        tile_shape();
+        context.phase = reload_weights ? LOAD_B : LOAD_A;
+        return;
+    }
+    TRACE(context.layer < 2 ? context.layer * 2 : context.layer + 3, context.act[1 - context.src],
+          layer->out_h * layer->out_w * layer->out_c);
+    if (context.layer < 2) {
+        context.pool_base = 0;
+        prepare_pool();
+    } else if (context.layer == 4) {
+        context.cursor = 0;
+        context.phase = ARGMAX_LOAD;
+    } else {
+        context.src = 1 - context.src;
+        next_layer();
+    }
+}
+
+/* Move vector-engine output bytes into the next activation tensor. No arithmetic
+ * is applied to their values. Final dense output stays signed and unmodified. */
+static void step_operator_output(void)
+{
+    const lenet_layer_t *layer = &lenet_layers[context.layer];
+    unsigned words = (context.op_count + 3) / 4;
+    for (unsigned budget = 0; budget < 16 && context.cursor < words; ++budget, ++context.cursor) {
+        uint32_t packed = ai_ops_read(AI_OP_OUTPUT + context.cursor * 4);
+        for (unsigned b = 0; b < 4 && context.cursor * 4 + b < context.op_count; ++b) {
+            unsigned index = context.cursor * 4 + b;
+            int8_t value = (int8_t)(uint8_t)(packed >> (b * 8));
+            if (context.op == AI_OP_U8_Q17)
+                context.act[0][index] = value;
+            else if (context.op == AI_OP_MAX4)
+                context.act[context.src][context.pool_base + index] = value;
+            else {
+                unsigned row = index / context.tn, col = index % context.tn;
+                context.act[1 - context.src]
+                           [(context.base_m + row) * layer->out_c + context.base_n + col] = value;
             }
-            ai_tile_write((context.phase == LOAD_B ? AI_TILE_B : AI_TILE_A) +
-                              row * AI_TILE_BANK_BYTES + k,
-                          packed);
-            context.io_k += 4;
-            if (context.io_k >= context.k) {
-                context.io_k = 0;
-                ++context.io_row;
-            }
         }
-        if (context.cursor == limit) {
-            context.cursor = 0;
-            context.io_row = context.io_k = 0;
-            context.phase = context.phase == LOAD_B ? LOAD_A : START_TILE;
+    }
+    if (context.cursor != words)
+        return;
+    if (context.op == AI_OP_U8_Q17) {
+        tile_shape();
+        context.phase = LOAD_B;
+    } else if (context.op == AI_OP_AFFINE)
+        complete_tile();
+    else {
+        context.pool_base += context.op_count;
+        if (context.pool_base != pooled_count())
+            prepare_pool();
+        else {
+            TRACE(context.layer * 2 + 1, context.act[context.src], context.pool_base);
+            if (context.layer == 1)
+                TRACE(4, context.act[context.src], context.pool_base);
+            next_layer();
         }
-    } else if (context.phase == START_TILE) {
-        /* Each command produces a new C = A x B tile. */
+    }
+}
+
+/* Copy ten signed logits verbatim; hardware owns comparison and tie breaking.
+ * Unused bytes in the final word are ignored because the command count is ten. */
+static void step_argmax_input(void)
+{
+    const int8_t *logits = context.act[1 - context.src];
+    for (; context.cursor < 3; ++context.cursor) {
+        uint32_t packed = 0;
+        for (unsigned b = 0; b < 4 && context.cursor * 4 + b < 10; ++b)
+            packed |= (uint32_t)(uint8_t)logits[context.cursor * 4 + b] << (b * 8);
+        ai_ops_write(AI_OP_INPUT + context.cursor * 4, packed);
+    }
+    launch_operator(AI_OP_ARGMAX, 10, 0);
+}
+
+/* Every cycle count comes from a hardware completion register. Both numerical
+ * engines are included; fixed graph dimensions still produce fixed core time. */
+static ai_status_t poll_operator(ai_job_t *job)
+{
+    uint32_t status = ai_ops_read(AI_OP_STATUS);
+    if (status & AI_TILE_ERROR)
+        return fail();
+    if (!(status & AI_TILE_DONE))
+        return AI_BUSY;
+    uint32_t cycles = ai_ops_read(AI_OP_CYCLES);
+    job->operator_cycles += cycles;
+    job->accelerator_cycles += cycles;
+    context.cursor = 0;
+    if (context.op != AI_OP_ARGMAX) {
+        context.phase = OP_READ;
+        return AI_BUSY;
+    }
+    uint32_t predicted = ai_ops_read(AI_OP_ARGMAX_INDEX);
+    if (predicted >= 10 || job->accelerated_macs != 281640)
+        return fail();
+    job->predicted_class = predicted;
+    job->has_classification = 1;
+    memcpy(job->storage.bytes, context.act[1 - context.src], 10);
+    job->output.size = 10;
+    context.owner = NULL;
+    return AI_OK;
+}
+
+/* Main-loop state dispatch: no spin loop, dot product, quantizer, pooling
+ * comparison or classification decision executes on MicroBlaze. */
+static ai_status_t step(ai_job_t *job)
+{
+    if (context.owner != job)
+        return AI_BUSY;
+    switch (context.phase) {
+    case INPUT_LOAD:
+        step_input(job);
+        break;
+    case LOAD_B:
+    case LOAD_A:
+        step_operands();
+        break;
+    case MAC_START:
         ai_tile_write(AI_TILE_M, context.tm);
         ai_tile_write(AI_TILE_N, context.tn);
         ai_tile_write(AI_TILE_K, context.k);
         ai_tile_write(AI_TILE_CONTROL, AI_TILE_START);
-        context.phase = WAIT_TILE;
-    } else if (context.phase == WAIT_TILE) {
-        /* Do not spin while busy. Poll again on the next main-loop iteration. */
+        context.phase = MAC_WAIT;
+        break;
+    case MAC_WAIT: {
         uint32_t status = ai_tile_read(AI_TILE_STATUS);
-        if (status & AI_TILE_ERROR) {
-            ai_tile_write(AI_TILE_CONTROL, AI_TILE_ABORT);
-            context.owner = NULL;
-            return AI_ERROR;
-        }
+        if (status & AI_TILE_ERROR)
+            return fail();
         if (status & AI_TILE_DONE) {
-            /* Read the hardware busy-cycle counter, not a software time estimate.
-             * Fixed LeNet shapes always issue the same 116 tiles. Every tile
-             * takes K+1 cycles regardless of pixel values, including zeros.
-             * Their sum is 9,644 cycles; operand transfers and CPU epilogues
-             * happen outside this counter and can have variable latency. */
-            j->accelerator_cycles += ai_tile_read(AI_TILE_CYCLES);
-            j->accelerated_macs += context.tm * context.tn * context.k;
+            uint32_t cycles = ai_tile_read(AI_TILE_CYCLES);
+            job->mac_cycles += cycles;
+            job->accelerator_cycles += cycles;
+            job->accelerated_macs += context.tm * context.tn * context.k;
             context.cursor = 0;
-            context.phase = READ_C;
+            context.phase = ACC_LOAD;
         }
-    } else if (context.phase == READ_C) {
-        /* The FPGA has completed every MAC. MicroBlaze applies bias, ASR7, saturation, and
-         * hidden-layer ReLU. Keep the final dense output signed. */
-        unsigned limit = context.tm * context.tn;
-        for (unsigned budget = 0; budget < 16 && context.cursor < limit;
-             ++budget, ++context.cursor) {
-            unsigned row = context.cursor / context.tn, col = context.cursor % context.tn;
-            uint32_t bits = ai_tile_read(AI_TILE_C + (row * 8 + col) * 4);
-            int32_t accumulator;
-            memcpy(&accumulator, &bits, 4);
-            accumulator += (int32_t)l->biases[context.base_n + col] * 128;
-            context.act[1 - context.src][(context.base_m + row) * l->out_c + context.base_n + col] =
-                quantize(accumulator, context.layer != 4);
-        }
-        if (context.cursor == limit) {
-            /* Visit every M tile first to reuse the loaded B weights. Then load the next N
-             * group or advance to the next layer. */
-            context.base_m += context.tm;
-            unsigned reload_b = 0;
-            if (context.base_m == l->out_h * l->out_w) {
-                context.base_m = 0;
-                context.base_n += context.tn;
-                reload_b = 1;
-            }
-            if (context.base_n == l->out_c) {
-                TRACE(context.layer < 2 ? context.layer * 2 : context.layer + 3,
-                      context.act[1 - context.src], l->out_h * l->out_w * l->out_c);
-                if (context.layer < 2) {
-                    context.cursor = 0;
-                    context.phase = POOL;
-                } else if (context.layer == 4) {
-                    memcpy(j->storage.bytes, context.act[1 - context.src], 10);
-                    j->output.size = 10;
-                    context.owner = NULL;
-                    return j->accelerated_macs == 281640 ? AI_OK : AI_ERROR;
-                } else {
-                    context.src = 1 - context.src;
-                    next_layer();
-                }
-            } else {
-                tile_shape();
-                context.phase = reload_b ? LOAD_B : LOAD_A;
-            }
-        }
-    } else if (context.phase == POOL) {
-        /* Apply channel-wise 2x2 max pooling on the CPU after the first two convolutions. The
-         * second pool preserves NHWC order and directly forms the 256-element dense input. */
-        unsigned width = l->out_w / 2, count = width * (l->out_h / 2) * l->out_c;
-        for (unsigned budget = 0; budget < 32 && context.cursor < count;
-             ++budget, ++context.cursor) {
-            unsigned c = context.cursor % l->out_c, pos = context.cursor / l->out_c;
-            unsigned offset = ((pos / width) * 2 * l->out_w + (pos % width) * 2) * l->out_c + c;
-            const int8_t *input = context.act[1 - context.src];
-            int8_t max = input[offset];
-            for (unsigned y = 0; y < 2; ++y)
-                for (unsigned x = 0; x < 2; ++x) {
-                    int8_t v = input[offset + (y * l->out_w + x) * l->out_c];
-                    if (v > max)
-                        max = v;
-                }
-            context.act[context.src][context.cursor] = max;
-        }
-        if (context.cursor == count) {
-            TRACE(context.layer * 2 + 1, context.act[context.src], count);
-            if (context.layer == 1)
-                TRACE(4, context.act[context.src], count);
-            next_layer();
-        }
+        break;
+    }
+    case ACC_LOAD:
+        step_accumulators();
+        break;
+    case BIAS_LOAD:
+        step_biases();
+        break;
+    case OP_WAIT:
+        return poll_operator(job);
+    case OP_READ:
+        step_operator_output();
+        break;
+    case POOL_LOAD:
+        step_pool();
+        break;
+    case ARGMAX_LOAD:
+        step_argmax_input();
+        break;
     }
     return AI_BUSY;
 }
 
-/* Synchronously abort PIO computation before relinquishing engine ownership. */
-static void cancel(ai_job_t *j)
+/* Disconnects and deadlines quiesce both PIO engines before buffer reuse. */
+static void cancel(ai_job_t *job)
 {
-    if (context.owner != j)
+    if (context.owner != job)
         return;
-    ai_tile_write(AI_TILE_CONTROL,
-                  AI_TILE_ABORT); /* Synchronous PIO abort; no DMA/late writes exist. */
+    abort_engines();
     context.owner = NULL;
 }
 

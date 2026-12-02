@@ -31,6 +31,11 @@ def validate_extra(hw, routed=False):
                       int(e.get("BASEVALUE"), 0) == 0x44b00000 and int(e.get("HIGHVALUE"), 0) == 0x44b0ffff for e in entries)
         if not require:
             raise ValueError("XSA does not map AI64 at the expected data-only peripheral aperture")
+        if not any(e.get("INSTANCE") == "ai_ops_0" and e.get("MASTERBUSINTERFACE") == "M_AXI_DP" and
+                   int(e.get("BASEVALUE"), 0) == 0x44b10000 and int(e.get("HIGHVALUE"), 0) == 0x44b1ffff for e in entries):
+            raise ValueError("XSA does not map the numerical operator engine")
+        if any(e.get("INSTANCE") == "ai_ops_0" and e.get("MASTERBUSINTERFACE") != "M_AXI_DP" for e in entries):
+            raise ValueError("operator scratch must not be mapped as instruction memory")
         if any(e.get("INSTANCE") == "ai_tile_0" and e.get("MASTERBUSINTERFACE") != "M_AXI_DP" for e in entries):
             raise ValueError("AI64 must not be mapped as instruction memory")
         if not any(e.get("INSTANCE") == "mig_7series_0" and e.get("MASTERBUSINTERFACE") == "M_AXI_IC" and

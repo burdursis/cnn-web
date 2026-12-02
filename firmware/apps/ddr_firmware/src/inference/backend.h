@@ -5,7 +5,9 @@
 #include "inference.h"
 
 /* Every operation must return promptly. step performs a bounded work slice.
- * cancel must stop hardware access before borrowed input/output is released. */
+ * cancel must stop hardware access before borrowed input/output is released.
+ * Classification backends must also set has_classification/predicted_class;
+ * the API serializes that decision instead of running another CPU argmax. */
 typedef struct ai_backend {
     const char *name;
     unsigned available, asynchronous, max_rank;

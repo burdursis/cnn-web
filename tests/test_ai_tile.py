@@ -18,19 +18,20 @@ if args.amd_root: os.environ["AMD_ROOT"] = str(args.amd_root)
 out = ROOT / "build/accelerator"
 out.mkdir(parents=True, exist_ok=True)
 work = Path(tempfile.mkdtemp(prefix="rtl-test-", dir=out))
-commands = [
-    [tool("xvlog"), "--sv", ROOT / "hardware/accelerator/rtl/ai_tile_core.sv",
-        ROOT / "hardware/accelerator/rtl/ai_tile_axi.v", ROOT / "tests/inference/tb_ai_tile.sv"],
-    [tool("xelab"), "tb_ai_tile", "--timescale", "1ns/1ps", "-s", "ai_tile_test"],
-    [tool("xsim"), "ai_tile_test", "-runall"],
-]
+sources = sorted((ROOT / "hardware/accelerator/rtl").glob("*"))
+benches = [ROOT / "tests/inference/tb_ai_tile.sv", ROOT / "tests/inference/tb_ai_ops.sv"]
+commands = [[tool("xvlog"), "--sv", *sources, *benches]]
+for top in ("tb_ai_tile", "tb_ai_ops"):
+    commands += [[tool("xelab"), top, "--timescale", "1ns/1ps", "-s", top + "_test"],
+                 [tool("xsim"), top + "_test", "-runall"]]
 for i, command in enumerate(commands):
     result = subprocess.run(list(map(str, command)), cwd=work, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     (work / f"step-{i}.log").write_text(result.stdout)
     if result.returncode:
         raise SystemExit(result.stdout[-5000:])
-    if i == 2:
-        if "AI64 RTL PASS" not in result.stdout or "Fatal:" in result.stdout:
+    if Path(str(command[0])).name == "xsim":
+        marker = "AI64 RTL PASS" if "tb_ai_tile" in command[1] else "AIOP RTL PASS"
+        if marker not in result.stdout or "Fatal:" in result.stdout:
             raise SystemExit(result.stdout[-5000:])
-        print(result.stdout[result.stdout.index("AI64 RTL PASS"):].splitlines()[0])
+        print(result.stdout[result.stdout.index(marker):].splitlines()[0])
 print(work)

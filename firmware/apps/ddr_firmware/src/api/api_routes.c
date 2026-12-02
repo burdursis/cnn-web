@@ -276,10 +276,12 @@ void api_job_response(const ai_job_t *j, api_response_t *res)
         (j->model->output.dtype == AI_DTYPE_FP32 || j->model->output.dtype == AI_DTYPE_INT8 ||
          j->model->output.dtype == AI_DTYPE_UINT8)) {
         unsigned count = j->output.size / (j->model->output.dtype == AI_DTYPE_FP32 ? 4u : 1u);
-        unsigned best = 0;
-        for (unsigned i = 1; i < count; ++i)
-            if (class_score(j, i) > class_score(j, best))
-                best = i;
+        /* Argmax belongs to inference, not HTTP presentation. */
+        if (!j->has_classification || j->predicted_class >= count) {
+            api_error(res, 500, "missing_classification");
+            return;
+        }
+        unsigned best = j->predicted_class;
         append(&w, ",\"predicted_class\":%u,\"scores\":[", best);
         for (unsigned i = 0; i < count; ++i)
             append(&w, "%s%.9g", i ? "," : "", (double)class_score(j, i));
@@ -288,9 +290,10 @@ void api_job_response(const ai_job_t *j, api_response_t *res)
     if (j->execution)
         append(&w,
                ",\"execution\":\"%s\",\"accelerator_cycles\":%lu,\"accelerated_macs\":%lu,"
-               "\"accelerator_clock_hz\":%lu",
+               "\"accelerator_clock_hz\":%lu,\"mac_cycles\":%lu,\"operator_cycles\":%lu",
                j->execution, (unsigned long)j->accelerator_cycles,
-               (unsigned long)j->accelerated_macs, (unsigned long)j->accelerator_clock_hz);
+               (unsigned long)j->accelerated_macs, (unsigned long)j->accelerator_clock_hz,
+               (unsigned long)j->mac_cycles, (unsigned long)j->operator_cycles);
     append(&w, "}");
     finish(&w);
 }

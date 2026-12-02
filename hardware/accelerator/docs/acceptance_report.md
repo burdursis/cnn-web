@@ -1,5 +1,8 @@
-# AI64 physical acceptance
+# Historical MAC-only physical acceptance
 
+This report preserves the commissioned MAC-only baseline. The replacement
+with all numerical operations in RTL has a separate
+[full-offload acceptance report](full_offload_acceptance.md).
 The reference snapshot was built with Vivado/Vitis 2025.2 for Nexys A7-100T.
 It uses unchanged pretrained LeNet parameters from upstream commit
 `d06a9b88ec563976aa9b6176f3589d1081f03b4f`. No training or rescaling was performed.
@@ -33,7 +36,8 @@ installation was not observed as a separate acceptance test.
 | ddr_firmware.elf | `2d84000ace2b08ac92ab02caad05843bcee1638bd4cd18158fa8cb1bda906925` |
 | application.img | `1d9959b56a0b4f8c9ebf5d5536be1732df744271da27edd3769a709cf9b498c1` |
 
-The portable package location is `build/accelerator/current/`. English comment
+This historical package is retained in its immutable release directory;
+`build/accelerator/current/` selects the latest packaged release. English comment
 changes in editable web assets require ordinary asset regeneration/rebuilding
 for a new binary; the hashes above identify the snapshot actually programmed.
 

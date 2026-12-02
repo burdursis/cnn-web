@@ -6,6 +6,7 @@ or parameters. Routes accept a model ID and optional backend name, validate
 media type, then call ai_submit. Changing backend availability or adding a model
 does not require route changes. Generic output tensors are serialized as JSON
 numeric values; FP32, INT8 and UINT8 classification outputs also produce predicted_class/scores.
+The backend supplies the class; serialization never recomputes argmax.
 Quantized scores are dequantized with the output tensor scale/zero point; LeNet
 returns signed logits and explicitly labels their semantics.
 Registry strings are firmware constants and must be JSON-safe (no quotes,
@@ -25,7 +26,7 @@ shapes, per-channel transport quantization and model upload require a later ABI.
 Each backend advertises availability, input dtype mask, max rank and byte limits,
 then performs model-specific supports checks. An explicit unsupported backend
 does not silently fall back. Auto selects the first compatible available backend.
-The FPGA backend is compiled only when its matched XSA defines the tile base.
+The FPGA backend is compiled only when its matched XSA defines both the MAC and vector bases.
 It probes ID/ABI/capabilities before supporting MNIST. Builds against preserved
 non-accelerator hardware advertise MNIST unavailable and emit no MMIO probe.
 A backend admission hook serializes ownership of the physical engine.
@@ -53,7 +54,8 @@ Backend terminal status likewise guarantees no further memory access.
 `mnist` uses raw UINT8 NHWC [1,28,28,1] input and signed INT8 [1,10] Q1.7 logits.
 Its preprocessing ID is `mnist-lenet5-u8-q17-v1`. The imported parameter bytes
 remain unchanged. All convolution/dense MACs execute on the generic FPGA tile;
-MicroBlaze packs operands and performs bias/ASR7/saturation/ReLU/pooling. The
+The generic vector engine performs raw input conversion, bias/ASR7/saturation,
+ReLU, pooling and signed argmax. MicroBlaze moves bytes and schedules commands. The
 CPU backend supports only the separate diagnostic, so explicit `backend=cpu`
 for MNIST returns 503. An older non-accelerator BSP likewise returns 503.
 
@@ -69,16 +71,16 @@ The [implementation plan](../hardware/accelerator/docs/implementation_plan.md)
 records exact graph/layout/quantization and later DMA/operator stages. No
 training, random parameters, H5 re-export or FC rescaling is used.
 
-The host reference runs the same production scheduler and epilogues with only
-the MMIO MAC peripheral emulated. It matches all 6,070 provided intermediate
+The host reference runs the same production scheduler with both MMIO engines
+emulated only in the test binary. It matches all 6,070 provided intermediate
 golden bytes and all 10,000 output logits for 1,000 authentic fixed inputs.
 Hardware accuracy and latency must come from the separate board report.
-Authentic browser presets send their raw bytes exactly; the adapter alone maps
+Authentic browser presets send their raw bytes exactly; the FPGA vector engine maps
 pixels with `(127*p+127)/255`. Internal/output scale is 1/128, distinct from the
 raw transport descriptor's 1/255 convention. No preset crop/centering occurs.
 
 The engine has two 4 KiB activation buffers and synchronous PIO cancellation;
 no DMA can access released HTTP storage. Cooperative work slices are bounded.
-The API reports actual MAC/core-cycle counters and hybrid execution placement.
+The API reports actual MAC/vector cycle counters and `fpga-all-operators-pio` placement.
 Adding a new model requires registry metadata and a validated lowering adapter;
 it does not require replacing the tile with a fixed CNN architecture.

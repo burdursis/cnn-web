@@ -12,8 +12,9 @@ the original BRAM UART target and bootloader interfaces are preserved.
 
 Pretrained Q1.7 LeNet-5 parameters are imported unchanged from a pinned
 mjao1/cnn-fpga revision. Our generic 64-MAC INT8 tile now executes every
-convolution/dense product; MicroBlaze handles packing, quantization, ReLU and
-pooling. The API returns signed logits and the browser offers ten authentic
+convolution/dense product. A reusable vector engine performs input conversion,
+bias, floor shift, saturation, ReLU, pooling and signed argmax. MicroBlaze handles
+byte movement and command scheduling. The API returns signed logits and the browser offers ten authentic
 labeled MNIST presets. No model was trained or requantized.
 
 Use the isolated **accelerator build** for MNIST:
@@ -26,23 +27,25 @@ make accelerator-release AMD_ROOT=/path/to/2025.2
 make accelerator-flash-image AMD_ROOT=/path/to/2025.2
 ```
 
-The active AI64 demo was programmed into QSPI and successfully restarted from
+The complete numerical-offload demo was programmed into QSPI and successfully restarted from
 flash, including loader/DDR CRC, DDR test and HTTP startup. Its validated package
 is `build/accelerator/current/nexys_a7.mcs`. Use the explicit
 `accelerator-flash-program` target to program this package; the preserved
 `flash-program` target still belongs to the original boot build.
 
-See [AI64 build, volatile deployment and verification](hardware/accelerator/docs/bringup.md).
+See [complete numerical offload](hardware/accelerator/docs/full_offload.md) and
+[AI64 build, volatile deployment and verification](hardware/accelerator/docs/bringup.md).
 Its implemented ABI 0.1 uses PIO with bounded 8x8x256 GEMM; the
 [ABI 1.1 DMA architecture](hardware/accelerator/docs/architecture.md) is a later
 proposal. New models reuse the tile through validated software lowering adapters.
 The preserved `make boot` hardware has no tile and continues to report MNIST
 unavailable; **Tensor integrity test** remains a separate CRC32/pixel-sum test.
 
-The production C scheduler/epilogues, with host-only MAC emulation, match all
+The production C scheduler, with test-only emulation of both engines, matches all
 6,070 supplied golden values and all 10,000 logits on the fixed 1,000-image
 subset. That is host verification, not a hardware accuracy claim. Actual board
-results and full latency are recorded separately by `tools/test_mnist_board.py`.
+results and full latency are recorded separately by `tools/test_mnist_board.py`
+and summarized in [full-offload acceptance](hardware/accelerator/docs/full_offload_acceptance.md).
 See [asset inventory](models/mnist_lenet5/README.md),
 [implementation plan](hardware/accelerator/docs/implementation_plan.md),
 [HTTP instructions](docs/http_server.md) and [runtime](docs/inference_architecture.md).

@@ -70,9 +70,10 @@ def main():
                         time.sleep(.25*(attempt+1))
                 result=json.loads(body)
                 assert status==200, (status,result)
-                assert result["backend"]=="fpga" and result["execution"]=="fpga-mac-cpu-epilogue-pio",result
+                assert result["backend"]=="fpga" and result["execution"]=="fpga-all-operators-pio",result
                 assert result["values"]==expected[index].astype(int).tolist(),(index,result,expected[index])
-                assert result["accelerated_macs"]==281640 and result["accelerator_cycles"]==9644,result
+                assert result["accelerated_macs"]==281640 and result["accelerator_cycles"]==16867,result
+                assert result["mac_cycles"]==9644 and result["operator_cycles"]==7223,result
                 assert result["accelerator_clock_hz"]==100000000,result
                 prediction=int(expected[index].argmax());assert result["predicted_class"]==prediction
                 confusion[int(labels[index])][prediction]+=1
@@ -91,16 +92,17 @@ def main():
     def distribution(values):
         return {"min":min(values),"max":max(values),"mean":sum(values)/len(values),
                 "median":float(np.median(values)),"p95":float(np.percentile(values,95))}
-    report={"hardware_test":True,"backend":"fpga","execution":"fpga-mac-cpu-epilogue-pio",
+    report={"hardware_test":True,"backend":"fpga","execution":"fpga-all-operators-pio",
         "measured_at_utc":datetime.now(timezone.utc).isoformat(),
         "upstream_commit":"d06a9b88ec563976aa9b6176f3589d1081f03b4f",
         "raw_inputs_sha256":hashlib.sha256(images[order].tobytes()).hexdigest(),
         "labels_sha256":hashlib.sha256(labels[order].astype(np.uint8).tobytes()).hexdigest(),
         "reference_logits_sha256":hashlib.sha256(expected[order].astype(np.int8).tobytes()).hexdigest(),
         "samples":len(records),"correct":correct,"accuracy_percent":100*correct/len(records),"confusion_matrix":confusion,
-        "all_logits_match_upstream":True,"macs_per_image":281640,"core_cycles_per_image":9644,
-        "core_clock_hz":100000000,"core_active_us":96.44,
-        "core_mac_utilization_percent":100*281640/(64*9644),
+        "all_logits_match_upstream":True,"macs_per_image":281640,"core_cycles_per_image":16867,
+        "mac_cycles_per_image":9644,"operator_cycles_per_image":7223,
+        "core_clock_hz":100000000,"core_active_us":168.67,
+        "mac_array_utilization_percent":100*281640/(64*9644),
         "latency_resolution_us":1000,"elapsed_seconds":elapsed,"measured_throughput_fps":len(records)/elapsed,
         "health_requests":len(health),"health_max_ms":max(health) if health else None,
         "inference_transport_errors":transport_errors,"health_transport_errors":health_errors,

@@ -109,9 +109,9 @@ or unavailable model 503, full scheduler 503, backend deadline 504, backend fail
 
 On the matched AI64 build, MNIST returns the predicted class, ten signed INT8
 `values`, dequantized `scores`, `score_semantics: logits`, backend/latency and
-actual `accelerated_macs: 281640`, `accelerator_cycles: 9644`, and
+actual `accelerated_macs: 281640`, `accelerator_cycles: 16867`, `mac_cycles: 9644`, `operator_cycles: 7223`, and
 `accelerator_clock_hz: 100000000`. Execution placement
-is `fpga-mac-cpu-epilogue-pio`. Explicit MNIST CPU requests and builds against the
+is `fpga-all-operators-pio`. Explicit MNIST CPU requests and builds against the
 preserved non-accelerator BSP return 503 unsupported. The separate
 `tensor-diagnostic` returns `status: diagnostic_only`, backend, latency, a generic
 output tensor and `values: [CRC32, pixel_sum]`.
