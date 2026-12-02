@@ -50,6 +50,13 @@ const ai_backend_t *ai_select_backend(const ai_model_t *m, const char *name)
     return NULL;
 }
 void ai_init(void) { memset(jobs, 0, sizeof jobs); }
+static void finish_job(ai_job_t *j, uint32_t now_ms)
+{
+    if (j->status == AI_OK && (j->output.size > j->output.capacity ||
+        ai_tensor_validate(&j->model->output, j->output.size) != AI_OK)) j->status = AI_ERROR;
+    j->latency_us = (now_ms - j->started_ms) * 1000u;
+    j->state = AI_JOB_DONE;
+}
 ai_status_t ai_submit(const ai_model_t *m, ai_input_t input, const char *backend,
     uint32_t now_ms, ai_job_t **out)
 {
@@ -69,7 +76,7 @@ ai_status_t ai_submit(const ai_model_t *m, ai_input_t input, const char *backend
         j->model = m; j->backend = b; j->input = input; j->started_ms = now_ms;
         j->output.data = j->storage.bytes; j->output.capacity = AI_MAX_OUTPUT_BYTES;
         j->status = b->start(j);
-        if (j->status != AI_BUSY) j->state = AI_JOB_DONE;
+        if (j->status != AI_BUSY) finish_job(j, now_ms);
         *out = j;
         return AI_OK;
     }
@@ -84,10 +91,7 @@ void ai_step(uint32_t now_ms)
             j->backend->cancel(j); j->status = AI_TIMEOUT;
         } else j->status = j->backend->step(j);
         if (j->status == AI_BUSY) continue;
-        if (j->status == AI_OK && (j->output.size > j->output.capacity ||
-            ai_tensor_validate(&j->model->output, j->output.size) != AI_OK)) j->status = AI_ERROR;
-        j->latency_us = (now_ms - j->started_ms) * 1000u;
-        j->state = AI_JOB_DONE;
+        finish_job(j, now_ms);
     }
 }
 void ai_release(ai_job_t *j)
