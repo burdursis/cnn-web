@@ -47,8 +47,10 @@ Backend terminal status likewise guarantees no further memory access.
 ## Honest initial models
 
 `mnist` describes a planned 1×28×28×1 uint8 input and 1×10 fp32 score output.
-The repository contains no validated weights, training export, or known labeled
-vectors. The CPU backend deliberately does not support it. A valid request
+At initial HTTP acceptance no weights or known labeled vectors were available.
+The pinned mjao1 pretrained Q1.7 import is now audited in
+`models/mnist_lenet5`, but its C/FPGA runtime integration is not implemented.
+The current CPU backend deliberately does not support MNIST. A valid request
 returns AI_UNSUPPORTED / HTTP 503. No predictions or synthetic scores are returned.
 
 `tensor-diagnostic` is a separate test-only model. It computes IEEE CRC32 and an
@@ -58,24 +60,30 @@ are compared independently against Python zlib on host and hardware.
 
 ## Integrating validated INT8 weights
 
-1. Supply a licensed/provenanced training/export artifact, topology, tensor
-   layout, activation ranges, per-layer/per-channel quantization parameters,
-   rounding/saturation rules and SHA-256 hashes. Keep a training manifest.
-2. Define/validate preprocessing against mnist-u8-v1, including foreground
-   polarity, centering, grayscale and byte-to-real conversion. If incompatible,
-   version the preprocessing ID and update browser support deliberately.
-3. Provide labeled input vectors and expected integer layer outputs, including
-   zero input, extremes, saturated activations and representative digits.
-   Reference Python is allowed in development; the final browser needs none.
-4. Implement a tiled CPU backend with const weight arrays in DDR and bounded
-   step execution. Validate INT32 overflow limits, shifts and FP32 score export.
-   Do not call arbitrary unbounded library inference from RAW callbacks.
-5. Compare exact quantized outputs and measured accuracy with the export tool.
-   Record latency and memory footprint on target, and health responsiveness
-   during inference. Only then mark MNIST available in backend supports.
-6. Add FPGA execution using the versioned accelerator proposal, compare each
-   supported operator bit-for-bit with CPU, and explicitly reject other graphs.
+The active [pretrained 64-MAC implementation plan](../hardware/accelerator/docs/implementation_plan.md)
+supersedes the earlier request to supply/train a model. Use the imported memory
+bytes unchanged; no training, random parameters, H5 re-export or FC scale sweep.
+The 44,426 parameter bytes, test inputs and goldens have a pinned Git revision
+and hash manifest. The optional upstream-function audit reproduces all digit-4
+goldens and 982/1,000 bulk correctness; this is not yet our implementation's accuracy.
 
-M1–M4 software work is the current implementation boundary. The accelerator
-documents are a proposal; no accelerator RTL, MMIO integration or bitstream
-changes are included. Hardware implementation requires a subsequent approval.
+Next implement the bit-exact portable C reference and cooperative backend,
+including floor ASR7, full-precision multi-channel sums, output-major weights,
+NHWC flattening and INT8 logits. Extend generic classification postprocessing
+for signed quantized tensors and explicitly replace the old planned FP32-only
+output descriptor. Preserve the public raw uint8 HTTP transport.
+Define the model-specific input conversion as `(127*p+127)/255` and internal
+scale 1/128. Keep raw/transport scale distinct from internal quantization.
+Version the preprocessing ID; do not center/crop authentic preset pixels.
+
+After C matches all supplied goldens and the fixed bulk oracle, integrate ten
+authentic labeled examples and CPU inference into the browser. Then execute all
+layer MACs through the reusable 64-MAC GEMM backend, initially with CPU packing/
+epilogues/pooling and honest hybrid placement. Add capability-gated floor-shift
+quantization and pooling hardware next. Compare FPGA logits exactly against C
+on all 1,000 fixed inputs before reporting our hardware accuracy. Follow the
+plan's arena/cancellation, timing/resource and network/boot regression gates.
+
+The working firmware remains at M1–M4. The latest requested turn is limited to
+the plan and asset import/audit; no new C inference engine, browser integration,
+accelerator RTL, MMIO or bitstream change is included in that turn.

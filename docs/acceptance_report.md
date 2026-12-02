@@ -1,8 +1,14 @@
 # Embedded HTTP / inference acceptance — 2 December 2026
 
+This records the original accepted HTTP/diagnostic firmware. A subsequent
+[64-MAC plan and pretrained-asset audit](../hardware/accelerator/docs/implementation_plan.md)
+imports the model/test data without changing that firmware. Its C/FPGA model
+execution and browser presets remain upcoming milestones; this report's hardware
+results apply to the original diagnostic build below.
+
 M1–M4 implemented and tested on the Nexys A7-100T. The device serves
 **http://192.168.1.50** from the final DDR application. MNIST recognition is
-unavailable because no validated weights exist in the repository. The working
+unavailable in this build because trained weights were not integrated. The working
 CPU backend is a separately labeled tensor integrity diagnostic. No accelerator
 RTL or hardware-map change was made. The ABI 1.0 documents are a proposal.
 

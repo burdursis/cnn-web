@@ -104,7 +104,9 @@ or unavailable model 503, full scheduler 503, backend deadline 504, backend fail
 500. JSON errors contain a stable `error` string. Method mismatch returns 405.
 
 MNIST currently returns `503 {"error":"unsupported"}` for a valid tensor because
-there are no validated weights. `tensor-diagnostic` returns `status: diagnostic_only`,
+its trained model has not been integrated into a validated runtime backend. The
+later pinned [LeNet import/64-MAC plan](../hardware/accelerator/docs/implementation_plan.md)
+records audited weights and the implementation milestones. `tensor-diagnostic` returns `status: diagnostic_only`,
 backend, latency, a generic output tensor and `values: [CRC32, pixel_sum]`.
 CRC32 is IEEE reflected polynomial 0xedb88320, initial/final XOR 0xffffffff.
 It never returns predicted_class or scores. For the deterministic ramp
@@ -135,7 +137,7 @@ The integrity model is clearly labeled. No CDN, npm, service or external font.
 
 This heuristic is for a single digit on a plain background, not arbitrary photos.
 Files are limited to 8 MB / 16 megapixels by the browser application. Training
-compatibility cannot be claimed without weights: an actual trained backend must
+compatibility is a future backend validation gate: the trained backend must
 validate this contract against its training/export pipeline or add a new version.
 Pixel tests cover blank inputs, polarity, centering, resizing, grayscale,
 translation, transparency and deterministic byte values. Browser tests also

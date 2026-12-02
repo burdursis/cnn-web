@@ -1,4 +1,4 @@
-# Proposed AXI4-Lite registers — ABI 1.0
+# Proposed AXI4-Lite registers — ABI 1.1
 
 All registers are aligned 32-bit little-endian. This register map is a proposal,
 not an address implemented in the current bitstream. MMIO base remains unassigned.
@@ -8,7 +8,7 @@ return SLVERR. Byte strobes are honored; START and RESET require full-word write
 | Offset | Name | Access | Meaning |
 |---|---|---|---|
 | 0x00 | ID | RO | 0x41494343 (AICC) |
-| 0x04 | ABI_VERSION | RO | major[31:16]=1, minor[15:0]=0 |
+| 0x04 | ABI_VERSION | RO | major[31:16]=1, minor[15:0]=1 |
 | 0x08 | CONTROL | WO | bit0 START (doorbell), bit1 SOFT_RESET; others zero |
 | 0x0c | STATUS | RO | bit0 BUSY, bit1 QUIESCENT, bit2 FAULTED |
 | 0x10 | IRQ_STATUS | RW1C | bit0 DONE, bit1 ERROR; latched independently of IRQ enable |
@@ -16,13 +16,13 @@ return SLVERR. Byte strobes are honored; START and RESET require full-word write
 | 0x18 | ERROR_CODE | RO | 0 none; 1 ABI, 2 opcode, 3 shape, 4 address, 5 alignment, 6 quantization, 7 AXI read, 8 AXI write, 9 watchdog, 10 reserved/flags |
 | 0x1c | COMPLETED_SEQ | RO | Last completed descriptor sequence, including errors |
 | 0x20 | COMMAND_ADDRESS | RW | 64-byte-aligned physical descriptor address |
-| 0x24 | COMMAND_BYTES | RW | Must equal 128 in ABI 1.0 |
+| 0x24 | COMMAND_BYTES | RW | Must equal 128 in ABI 1.0/1.1 |
 | 0x28 | ARENA_BASE | RW | Inclusive DDR arena base, 64-byte aligned |
 | 0x2c | ARENA_LIMIT | RW | Exclusive arena end, 64-byte aligned; within DDR |
 | 0x30 | WATCHDOG_CYCLES | RW | Nonzero bounded execution watchdog; reject zero |
 | 0x34 | CYCLES_LO | RO | Snapshotted terminal command cycle counter low |
 | 0x38 | CYCLES_HI | RO | Snapshot high; stable until next terminal command |
-| 0x3c | CAPABILITIES | RO | bit0 MOVE, 1 GEMM, 2 CONV2D, 3 BIAS, 4 RELU, 5 POOL_MAX, 6 POOL_AVG, 7 REQUANTIZE, 8 fused ReLU |
+| 0x3c | CAPABILITIES | RO | bit0 MOVE, 1 GEMM, 2 CONV2D, 3 BIAS, 4 RELU, 5 POOL_MAX, 6 POOL_AVG, 7 Q31 REQUANTIZE, 8 fused ReLU, 9 arithmetic REQUANTIZE_SHIFT |
 | 0x40 | MAX_RANK | RO | <=4 |
 | 0x44 | MAX_COMMAND_BYTES | RO | 128 |
 | 0x48 | SCRATCHPAD_BYTES | RO | Actual scratchpad capacity |
@@ -34,7 +34,10 @@ return SLVERR. Byte strobes are honored; START and RESET require full-word write
 | 0x60 | MAX_KERNEL_STRIDE | RO | kernel max low8, stride max bits8..15 |
 | 0x64 | DTYPE_MASK | RO | bit0 INT8, bit1 INT32; others zero in v1 |
 | 0x68 | IMPLEMENTATION_ID | RO | Reproducible build identifier, separate from ABI |
-| 0x6c..0xfc | RESERVED | — | Reads zero; writes fail |
+| 0x6c | MAC_COUNT | RO | Added in 1.1; target implementation is 64 INT8 MACs |
+| 0x70 | TILE_M_N | RO | Added in 1.1; tile rows low16, columns high16; target 8×8 |
+| 0x74 | TILE_K | RO | Added in 1.1; target maximum K scratch tile=128 |
+| 0x78..0xfc | RESERVED | — | Reads zero; writes fail |
 
 After reset: no pending IRQ, IRQ_ENABLE=0, BUSY=0, QUIESCENT=1. Start snapshots
 configuration and descriptor, checks ABI/capabilities/bounds, then runs exactly
@@ -55,3 +58,10 @@ Discovery: validate ID, require supported ABI major, inspect minor and command
 size, then capabilities and per-op limits before registering the FPGA backend.
 Older software ignores only documented additive minor fields; unknown mandatory
 flags/opcodes fail. No backend is marked available on the current XSA.
+
+ABI 1.1 is an additive proposal: command size stays 128, opcode 8 retains Q31
+nearest rounding, and opcode 9 explicitly selects floor-shift quantization.
+Do not infer operator support from MAC_COUNT or the ABI minor version; capability
+bits remain authoritative. The first demo can expose GEMM with CPU epilogues,
+then advertise shift/pool operations as each is validated. No register base or
+hardware address is allocated by this document.

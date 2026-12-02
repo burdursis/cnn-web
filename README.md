@@ -7,7 +7,11 @@ The DDR application now serves an offline drawing/upload UI at
 lwIP RAW TCP. `make boot` includes this application in the existing QSPI image;
 the original BRAM UART target and bootloader interfaces are preserved.
 
-No validated MNIST weights are present. MNIST reports unavailable; the separate
+Pretrained Q1.7 LeNet-5 weights and authentic MNIST examples are now imported and
+audited from a pinned mjao1/cnn-fpga revision; see the
+[64-MAC implementation plan](hardware/accelerator/docs/implementation_plan.md) and
+[asset inventory/audit](models/mnist_lenet5/README.md). C/FPGA model execution is
+the next milestone. The current MNIST endpoint reports unavailable; the separate
 **Tensor integrity test** computes a real CRC32/pixel sum and never fabricates a
 digit prediction. The runtime supports cooperative CPU backends and an explicit
 unavailable FPGA backend. Accelerator work is a design proposal only.
