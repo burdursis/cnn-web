@@ -1,0 +1,2 @@
+# Preserve this pinned upstream metadata byte-for-byte, including its final blank line.
+models/mnist_lenet5/upstream/weights_mem/quantization_info.txt whitespace=-blank-at-eof

@@ -1,0 +1,181 @@
+{
+  "schema": 1,
+  "upstream_commit": "d06a9b88ec563976aa9b6176f3589d1081f03b4f",
+  "imported_files": 1041,
+  "parameters_bytes": 44426,
+  "file_and_payload_hashes": "passed",
+  "input_mapping_cases_verified": 256,
+  "labeled_examples": [
+    {
+      "label": 0,
+      "raw_path": "sim/cnn/test_images/test_image_0.txt",
+      "raw_pixel_sha256": "d469b96b1201daeb1aa385cf83dfb3d55f49579157daa5aeb936cde7995d0fba",
+      "q17_pixel_sha256": "dc4b0b43709b246b48a9817e5c57f83d5625c5e9fe5ad619d003b6b9f9b6c165",
+      "mnist_test_indices": [
+        3
+      ]
+    },
+    {
+      "label": 1,
+      "raw_path": "sim/cnn/test_images/test_image_1.txt",
+      "raw_pixel_sha256": "202fbd31d4b64a8f78be5e3e77ad25a0b7760b9fd2255b5a7a6cec300987754b",
+      "q17_pixel_sha256": "a1b97c1517998085953f581bccb87597250e3fdf27850b135258247ed893e3a7",
+      "mnist_test_indices": [
+        2
+      ]
+    },
+    {
+      "label": 2,
+      "raw_path": "sim/cnn/test_images/test_image_2.txt",
+      "raw_pixel_sha256": "3f8c3b265b6083fb0e5c68b6a5631b0d23bfe4cafce3c55e1b6a9cce9308ded2",
+      "q17_pixel_sha256": "98f04b76c2640be0dbc29497911c05aa1f578306b9e76836b853fe164f394447",
+      "mnist_test_indices": [
+        1
+      ]
+    },
+    {
+      "label": 3,
+      "raw_path": "sim/cnn/test_images/test_image_3.txt",
+      "raw_pixel_sha256": "093fd2c1224c6890bfc4116df760ac49f82db04f62da4166dd0a72adc336ba1f",
+      "q17_pixel_sha256": "9286d57798ee0830c017889a6b1c8b2d1bd5375751d3eaa23889225d51aad575",
+      "mnist_test_indices": [
+        18
+      ]
+    },
+    {
+      "label": 4,
+      "raw_path": "sim/cnn/test_images/test_image_4.txt",
+      "raw_pixel_sha256": "f3351a8e0127fe9f17226c57e5e63618f2f8e53ae7d298b7f0e68507f3be2b67",
+      "q17_pixel_sha256": "165534723bf3bf6807d7fab9cbdd0455c29cd3f05d6502af19cd1fb4ee830623",
+      "mnist_test_indices": [
+        4
+      ]
+    },
+    {
+      "label": 5,
+      "raw_path": "sim/cnn/test_images/test_image_5.txt",
+      "raw_pixel_sha256": "c6915d57f7525d68c2a9af4111daad3c1c819bffaf65404eaa24c3fe293c4c0c",
+      "q17_pixel_sha256": "f5f0af131e13a1c32f11460be0896d2956d6dc2b4f471ca78b1a554058e280b5",
+      "mnist_test_indices": [
+        8
+      ]
+    },
+    {
+      "label": 6,
+      "raw_path": "sim/cnn/test_images/test_image_6.txt",
+      "raw_pixel_sha256": "418aa04f181697c0cc7ad7f7200515413b5b64f53bf63508c546b7d50498b117",
+      "q17_pixel_sha256": "0dc2996a31c6a0c7c0e51fd93f76dec1d240bcfbb2e29f5b24eedf3d76dbbea0",
+      "mnist_test_indices": [
+        11
+      ]
+    },
+    {
+      "label": 7,
+      "raw_path": "sim/cnn/test_images/test_image_7.txt",
+      "raw_pixel_sha256": "8f6a418c9a639f9e14e96feca47a97df2a35a0a68ae2875431c5c80e05536941",
+      "q17_pixel_sha256": "1e88ae0f5e119f19ac4205a36bb97f14e30d199e2cb7d7fa8806b46df4310840",
+      "mnist_test_indices": [
+        0
+      ]
+    },
+    {
+      "label": 8,
+      "raw_path": "sim/cnn/test_images/test_image_8.txt",
+      "raw_pixel_sha256": "cf05e5f707ff84212dbff873da280bd09f36b9cc8d79893632cd7ce9ff98f180",
+      "q17_pixel_sha256": "b54167e356662fec2e132459f2adb0b49db0c81de0307674043ac7c61641ad6e",
+      "mnist_test_indices": [
+        61
+      ]
+    },
+    {
+      "label": 9,
+      "raw_path": "sim/cnn/test_images/test_image_9.txt",
+      "raw_pixel_sha256": "d6fc219c748f35bdb93756d2cf6f198efdf25ac5ae7ee84e7708850d67f87355",
+      "q17_pixel_sha256": "ef0ddf5d020a39c92d4dc1a10bf9d31a6548ce90d9681bffefb368184a98496f",
+      "mnist_test_indices": [
+        7
+      ]
+    }
+  ],
+  "official_mnist_authenticity": {
+    "test_set_sha256": {
+      "t10k-images-idx3-ubyte.gz": "8d422c7b0a1c1c79245a5bcf07fe86e33eeafee792b84584aec276f5a2dbc4e6",
+      "t10k-labels-idx1-ubyte.gz": "f7ae60f92e00ec6debd23a6088c31dbd2371eca3ffa0defaefb259924204aec6"
+    },
+    "examples_verified": 10,
+    "bulk_verified": 1000,
+    "bulk_with_multiple_same_label_matches": 0
+  },
+  "upstream_numeric_audit": {
+    "engine": "upstream NumPy numeric functions, imported MEM parameters",
+    "our_c_reference_validated": false,
+    "our_fpga_validated": false,
+    "numpy_version": "1.26.4",
+    "digit_4_golden": {
+      "conv1": {
+        "elements": 3456,
+        "mismatches": 0
+      },
+      "pool1": {
+        "elements": 864,
+        "mismatches": 0
+      },
+      "conv2": {
+        "elements": 1024,
+        "mismatches": 0
+      },
+      "pool2": {
+        "elements": 256,
+        "mismatches": 0
+      },
+      "flatten": {
+        "elements": 256,
+        "mismatches": 0
+      },
+      "fc1": {
+        "elements": 120,
+        "mismatches": 0
+      },
+      "fc2": {
+        "elements": 84,
+        "mismatches": 0
+      },
+      "fc3": {
+        "elements": 10,
+        "mismatches": 0
+      }
+    },
+    "digit_4_logits": [
+      -82,
+      -38,
+      -38,
+      -109,
+      127,
+      -67,
+      -39,
+      -31,
+      -30,
+      34
+    ],
+    "digit_4_class": 4,
+    "bulk": {
+      "correct": 982,
+      "total": 1000,
+      "accuracy_percent": 98.2,
+      "correct_per_digit": [
+        99,
+        98,
+        100,
+        99,
+        97,
+        97,
+        97,
+        97,
+        99,
+        99
+      ],
+      "predictions_sha256": "7c2feb51e294ae79abc52d1b2cbcec1c64ca3669787cfb915da4bcc7aab4d452",
+      "signed_logits_sha256": "b43c6ec6678dd9ac8d3a7f0a9ebc238e958211b30fc8b36b1910a3601092655c"
+    }
+  }
+}
