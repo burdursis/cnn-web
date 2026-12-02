@@ -178,7 +178,8 @@ void api_job_response(const ai_job_t *j, api_response_t *res)
             append(&w, "%s%.9g", i ? "," : "", (double)class_score(j, i));
         append(&w, "],\"score_semantics\":\"logits\"");
     }
-    if (j->execution) append(&w, ",\"execution\":\"%s\",\"accelerator_cycles\":%lu,\"accelerated_macs\":%lu",
-        j->execution, (unsigned long)j->accelerator_cycles, (unsigned long)j->accelerated_macs);
+    if (j->execution) append(&w, ",\"execution\":\"%s\",\"accelerator_cycles\":%lu,\"accelerated_macs\":%lu,\"accelerator_clock_hz\":%lu",
+        j->execution, (unsigned long)j->accelerator_cycles, (unsigned long)j->accelerated_macs,
+        (unsigned long)j->accelerator_clock_hz);
     append(&w, "}"); finish(&w);
 }

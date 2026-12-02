@@ -7,7 +7,8 @@ let expectedLabel = null;
 const supportsInput = m => m && ['mnist-u8-v1','mnist-lenet5-u8-q17-v1'].includes(m.preprocessing) && m.input.byte_size === 784;
 function message(text, error = false) { $('message').textContent = text; $('message').classList.toggle('error', error); }
 function resetResult() {
-  $('digit').textContent = '—'; $('latency').textContent = 'Waiting for input'; $('diagnostic').hidden = true;
+  $('digit').textContent = '—'; $('result-backend').textContent = 'Waiting for input'; $('diagnostic').hidden = true;
+  for (const id of ['latency', 'fpga-time', 'request-time', 'request-fps']) $(id).textContent = '—';
   for (const el of document.querySelectorAll('.bar')) el.style.width = '0%';
   for (const el of document.querySelectorAll('.score output')) el.textContent = '—';
 }
@@ -78,9 +79,16 @@ $('predict').onclick = async () => {
   for (const id of ['clear', 'file', 'model', 'backend']) $(id).disabled = true;
   resetResult(); message('Sending 784 bytes to the board…');
   try {
+    const started = performance.now();
     const data = await request('/api/infer/' + encodeURIComponent($('model').value) + '?backend=' + $('backend').value,
       { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: bytes.slice() });
-    $('latency').textContent = `${data.latency_us} µs · ${data.backend} · 1 ms timer resolution`;
+    const elapsed = performance.now() - started;
+    $('result-backend').textContent = `${data.backend} backend`;
+    $('latency').textContent = `${Math.round(data.latency_us / 1000)} ms`;
+    $('request-time').textContent = `${elapsed.toFixed(1)} ms`;
+    $('request-fps').textContent = elapsed > 0 ? `${(1000 / elapsed).toFixed(2)} FPS` : '—';
+    if (data.accelerator_clock_hz > 0 && Number.isFinite(data.accelerator_cycles))
+      $('fpga-time').textContent = `${(data.accelerator_cycles * 1e6 / data.accelerator_clock_hz).toFixed(2)} µs`;
     if (data.status === 'diagnostic_only') {
       message('Transfer test completed. This is diagnostic output, not an AI prediction.');
       $('diagnostic').hidden = false; $('diagnostic').textContent = `CRC32: ${data.values[0].toString(16).padStart(8, '0')}\nPixel sum: ${data.values[1]}`;

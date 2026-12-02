@@ -19,7 +19,13 @@
 <section class="panel"><div class="section-title"><h2>02 / Result</h2><span>ON-DEVICE</span></div>
 <div class="preview-row"><canvas id="preview" width="28" height="28" aria-label="Exact pixels sent to the board"></canvas>
 <p class="muted">Exact input preview<br><strong id="bytes">784 bytes · row-major NHWC</strong></p></div>
-<div class="prediction"><span class="muted">Predicted digit</span><strong id="digit">—</strong><span id="latency" class="muted">Waiting for input</span></div>
+<div class="prediction"><span class="muted">Predicted digit</span><strong id="digit">—</strong><span id="result-backend" class="muted">Waiting for input</span></div>
+<div class="metrics" aria-label="Inference performance">
+<div class="metric"><span>Inference time</span><strong id="latency">—</strong><small>On board · 1 ms resolution</small></div>
+<div class="metric"><span>FPGA compute</span><strong id="fpga-time">—</strong><small>Active MAC cycles only</small></div>
+<div class="metric"><span>Total request</span><strong id="request-time">—</strong><small>Includes HTTP transfer</small></div>
+<div class="metric"><span>Equivalent FPS</span><strong id="request-fps">—</strong><small>1 / total request time</small></div>
+</div>
 <div id="scores" aria-label="Signed class logits"></div><p id="message" role="status">Select a test example or draw a digit. MNIST uses the pretrained Q1.7 model; the integrity test only checks transfer.</p>
 <pre id="diagnostic" hidden></pre></section></div>
 <footer><span>MicroBlaze · lwIP · DDR2</span><span>Trusted local network demo</span></footer>

@@ -55,6 +55,9 @@ SMOKE = r"""
     check(document.getElementById('message').textContent.includes('diagnostic output'), 'diagnostic label');
     check(document.getElementById('digit').textContent === '—', 'diagnostic is never a prediction');
     check(!document.getElementById('diagnostic').hidden, 'checksum visible');
+    check(document.getElementById('latency').textContent.endsWith(' ms'), 'inference time in milliseconds');
+    check(document.getElementById('request-time').textContent.endsWith(' ms'), 'HTTP-inclusive request time');
+    check(document.getElementById('fpga-time').textContent==='—', 'CPU diagnostic has no FPGA timing');
     check(!document.getElementById('predict').disabled, 'button recovers');
     const p = document.getElementById('preview').getContext('2d').getImageData(0,0,28,28).data;
     check(p.every((v, i) => i % 4 === 3 ? v === 255 : v === 0), 'exact blank tensor preview');

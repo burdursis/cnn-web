@@ -72,6 +72,12 @@ static ai_status_t start(ai_job_t *j)
     context.phase = INPUT;
     kernel_offsets();
     j->execution = "fpga-mac-cpu-epilogue-pio";
+    /* The tile and MicroBlaze share clk_wiz_1/clk_out1 in this hardware ABI. */
+#if defined(XPAR_MICROBLAZE_FREQ)
+    j->accelerator_clock_hz = XPAR_MICROBLAZE_FREQ;
+#elif defined(AI_TILE_EMULATE)
+    j->accelerator_clock_hz = 100000000;
+#endif
     ai_tile_write(0x0c, 4);
     return AI_BUSY;
 }

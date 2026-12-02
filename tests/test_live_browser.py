@@ -40,6 +40,11 @@ MNIST_SMOKE = r"""
     check(result?.backend==='fpga' && result.accelerated_macs===281640 && result.accelerator_cycles===9644,'real FPGA execution counters');
     check(JSON.stringify(result.values)===JSON.stringify(expected),'exact signed logits');
     check(document.getElementById('digit').textContent===String(result.predicted_class),'digit display');
+    check(result.accelerator_clock_hz===100000000,'clock from matched hardware');
+    check(document.getElementById('latency').textContent===`${Math.round(result.latency_us/1000)} ms`,'on-board inference milliseconds');
+    check(document.getElementById('fpga-time').textContent==='96.44 µs','separate FPGA compute time');
+    const wall=parseFloat(document.getElementById('request-time').textContent),fps=parseFloat(document.getElementById('request-fps').textContent);
+    check(wall>0 && Math.abs(fps-1000/wall)<.02,'HTTP wall time and equivalent FPS');
   };
   try {
     for(let i=0;i<100 && document.querySelectorAll('#examples button').length!==10;i++) await wait();

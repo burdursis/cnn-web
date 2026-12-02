@@ -61,6 +61,7 @@ int main(int argc, char **argv)
         while (job->state == AI_JOB_RUNNING && iterations++ < 100000) ai_step(1);
         assert(job->state == AI_JOB_DONE && job->status == AI_OK && job->output.size == 10);
         assert(job->accelerated_macs == 281640 && job->accelerator_cycles == 9644);
+        assert(job->accelerator_clock_hz == 100000000);
         if (trace) { assert(trace_stage == 8); fclose(trace); trace = NULL; }
         assert(fwrite(job->output.data, 1, 10, stdout) == 10); ai_release(job);
     }
