@@ -5,10 +5,12 @@ VITIS ?= vitis
 XSDB ?= xsdb
 JOBS ?= 4
 APP ?= hello_microblaze
+BSP ?= build/boot/current/vitis/nexys_a7_platform/microblaze_0/standalone_microblaze_0/bsp
 export VIVADO VITIS XSDB JOBS APP
 
 .PHONY: help project hardware xsa firmware download clean
 help:
+	@echo 'HTTP: web-assets, http-test, http-lwip-test, http-browser-test, http-board-test; firmware is part of make boot'
 	@echo 'Standalone QSPI: boot, boot-hardware, boot-test, boot-board-test, flash-program, flash-verify, flash-boot'
 	@echo 'project: recreate/validate BD; hardware: build bitstream; xsa: export hardware'
 	@echo 'firmware: build standalone platform/app; download: program board and run ELF'
@@ -33,3 +35,15 @@ flash-verify:
 	@tools/program_flash.sh verify
 flash-boot:
 	@tools/program_flash.sh boot
+
+.PHONY: web-assets http-test http-lwip-test http-browser-test http-board-test
+web-assets:
+	@$(PYTHON) tools/embed_web.py
+http-test:
+	@$(PYTHON) tests/run_host_tests.py --sanitize
+http-lwip-test:
+	@$(PYTHON) tests/run_host_tests.py --sanitize --bsp "$(BSP)"
+http-browser-test:
+	@$(PYTHON) tests/test_browser.py
+http-board-test:
+	@$(PYTHON) tools/test_http_board.py
