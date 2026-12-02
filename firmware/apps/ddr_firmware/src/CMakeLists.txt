@@ -1,5 +1,11 @@
 cmake_minimum_required(VERSION 3.16)
 project(ddr_firmware LANGUAGES C ASM)
-set(APP_SOURCES main.c)
+set(APP_SOURCES main.c network/network.c network/http_parser.c network/http_server.c
+    api/api_routes.c inference/inference.c inference/model_registry.c
+    inference/cpu_backend.c inference/fpga_backend.c web/web_resources.c)
 set(APP_LIBRARIES lwip220)
 include(application.cmake)
+target_include_directories(ddr_firmware.elf PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+# Semicolon-separated definitions allow address overrides without editing code:
+# -DAPP_DEFINITIONS=NETWORK_IPV4=192,168,2,50;HTTP_PORT=8080
+target_compile_definitions(ddr_firmware.elf PRIVATE ${APP_DEFINITIONS})

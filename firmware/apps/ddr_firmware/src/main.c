@@ -1,24 +1,10 @@
 #include <stdint.h>
-#include "xparameters.h"
-#include "xgpio_l.h"
 #include "xil_printf.h"
-#include "lwip/init.h"
-#include "lwip/timeouts.h"
-#include "netif/xadapter.h"
-
-#if NO_SYS != 1 || NO_SYS_NO_TIMERS || LWIP_DHCP
-#error "Use the standalone raw lwIP domain with timers and static IPv4"
-#endif
-
-static struct netif ethernet;
-static unsigned char mac[] = {0x02, 0x12, 0x34, 0x56, 0x78, 0x9a};
+#include "network/network.h"
+#include "network/http_server.h"
+#include "inference/inference.h"
 static volatile uint32_t initialized = 0x75a7d002u;
 static volatile uint32_t scratch[1024];
-
-u32_t sys_now(void)
-{
-    return XGpio_ReadReg(XPAR_BOOT_GPIO_BASEADDR, XGPIO_DATA2_OFFSET);
-}
 
 static void halt(const char *reason)
 {
@@ -37,18 +23,12 @@ int main(void)
         if (scratch[i] != (0xa5a50000u ^ i)) halt("DDR readback");
     xil_printf("DDR2 TEST PASS\r\n");
 
-    ip_addr_t ip, mask, gateway;
-    IP4_ADDR(&ip, 192, 168, 1, 50);
-    IP4_ADDR(&mask, 255, 255, 255, 0);
-    IP4_ADDR(&gateway, 192, 168, 1, 1);
-    lwip_init();
-    if (!xemac_add(&ethernet, &ip, &mask, &gateway, mac, XPAR_AXI_ETHERNETLITE_0_BASEADDR))
-        halt("EthernetLite init");
-    netif_set_default(&ethernet);
-    netif_set_up(&ethernet);
-    xil_printf("lwIP 192.168.1.50/24\r\nAPPLICATION BOOT OK\r\n");
+    if (network_init()) halt("EthernetLite init");
+    ai_init();
+    if (http_server_start(HTTP_PORT) != ERR_OK) halt("HTTP listen");
+    xil_printf("HTTP READY\r\nAPPLICATION BOOT OK\r\n");
     for (;;) {
-        xemacif_input(&ethernet);
-        sys_check_timeouts();
+        network_step();
+        http_server_step(network_uptime_ms(), network_ready());
     }
 }
