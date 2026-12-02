@@ -230,6 +230,14 @@ static void transport_tests(void)
     connect_peer(&peers[0]); const char *page = "GET / HTTP/1.1\r\nHost: b\r\n\r\n";
     input(&peers[0], page, strlen(page), 10); http_server_step(clock_ms, 1); drain(&peers[0]);
     assert(strstr((char *)peers[0].wire, "<!doctype html>"));
+    connect_peer(&peers[0]); const char *wrong_method = "GET /api/infer/mnist HTTP/1.1\r\nHost: b\r\n\r\n";
+    input(&peers[0], wrong_method, strlen(wrong_method), 4);
+    http_server_step(clock_ms, 1); drain(&peers[0]);
+    assert(strstr((char *)peers[0].wire, "405 Method Not Allowed") && strstr((char *)peers[0].wire, "Allow: POST\r\n"));
+    connect_peer(&peers[0]); wrong_method = "POST /api/health HTTP/1.1\r\nHost: b\r\nContent-Length: 0\r\n\r\n";
+    input(&peers[0], wrong_method, strlen(wrong_method), 4);
+    http_server_step(clock_ms, 1); drain(&peers[0]);
+    assert(strstr((char *)peers[0].wire, "405 Method Not Allowed") && strstr((char *)peers[0].wire, "Allow: GET\r\n"));
 }
 int main(void)
 {

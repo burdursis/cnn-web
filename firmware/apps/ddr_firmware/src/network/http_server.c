@@ -71,11 +71,17 @@ static const char *reason(unsigned s)
 }
 static void response_ready(connection_t *c, uint32_t now)
 {
+    const char *allow = "";
+    if (c->response.status == 405) {
+        if (!strncmp(c->request.path, "/api/infer/", 11)) allow = "Allow: POST\r\n";
+        else if (c->request.method[0]) allow = "Allow: GET\r\n";
+        else allow = "Allow: GET, POST\r\n";
+    }
     int n = snprintf(c->header, sizeof c->header,
         "HTTP/1.1 %u %s\r\nContent-Type: %s\r\nContent-Length: %lu\r\n"
         "Connection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n%s\r\n",
         c->response.status, reason(c->response.status), c->response.content_type,
-        (unsigned long)c->response.size, c->response.status == 405 ? "Allow: GET, POST\r\n" : "");
+        (unsigned long)c->response.size, allow);
     if (n < 0 || (size_t)n >= sizeof c->header) {
         abort_connection(c); return;
     }

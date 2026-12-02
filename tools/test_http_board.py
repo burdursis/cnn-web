@@ -70,6 +70,10 @@ def main():
     for route in ("/", "/style.css", "/preprocess.js", "/app.js"):
         status, _, body = get(route); assert status == 200 and body
     check("all four embedded browser assets and model metadata")
+    status, fields, _ = get("/api/infer/mnist"); assert status == 405 and fields["allow"] == "post"
+    req = b"POST /api/health HTTP/1.1\r\nHost: board\r\nContent-Length: 0\r\n\r\n"
+    status, fields, _ = exchange(args.host, args.port, req); assert status == 405 and fields["allow"] == "get"
+    check("method errors advertise the resource's allowed method")
     payload = bytes(i & 255 for i in range(784))
     status, _, body = post("tensor-diagnostic", payload, chunk=13, delay=.001, half_close=True)
     result = json.loads(body)
