@@ -1,0 +1,20 @@
+This package contains the project's FPGA configuration and firmware, including
+third-party IP, libraries and pretrained assets. No new third-party license or
+permission is granted by packaging them. See the accompanying LICENSE and the
+source repository for retained copyright notices and applicable terms.
+
+Pretrained LeNet-5 parameters and reference/test assets:
+https://github.com/mjao1/cnn-fpga
+Pinned commit: d06a9b88ec563976aa9b6176f3589d1081f03b4f
+The source revision had no license file recorded. Attribution and parameter
+provenance are in models/mnist_lenet5/README.md and manifest.json in the source.
+The parameters were imported unchanged; this project did not train the model.
+
+Ethernet MII/RMII bridge modules retain Analog Devices copyright headers and
+their stated GPL-2.0 / ADI-specific BSD licensing alternatives:
+https://github.com/analogdevicesinc/hdl/blob/main/LICENSE_GPL2
+https://github.com/analogdevicesinc/hdl/blob/main/LICENSE_ADIBSD
+
+AMD/Xilinx tool-generated material, processor/peripheral IP and BSP libraries
+remain subject to their respective terms. lwIP retains its upstream/vendor
+copyright and license notices. The source does not relicense these components.

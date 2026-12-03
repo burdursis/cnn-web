@@ -79,11 +79,17 @@ module tb_ai_tensor;
         end
     endtask
     integer fd,parsed,kind,which,lines,tries;
+    integer replay_weights=0,replay_biases=0,golden_bytes=0,warm=0;
     reg [15:0] address;reg [31:0] expected,value;
     initial begin
         #100;@(negedge clk);resetn=1;
         target=1;read_word(0,value,0);if(value!='h4149544d)$fatal(1,"tensor ID");
-        read_word(8,value,0);if(value!=31)$fatal(1,"tensor capabilities");
+        read_word(8,value,0);if(value!=63)$fatal(1,"tensor capabilities");
+        read_word(4,value,0);if(value!=2)$fatal(1,"tensor ABI");
+        read_word('h4c,value,0);if(value!=0)$fatal(1,"reset invalidates bias cache");
+        write_word('h4c,'h12345678,15,0);write_word('hc,4,15,0);
+        read_word('h4c,value,0);if(value!='h12345678)$fatal(1,"abort preserves bias cache");
+        write_word('h2000,0,15,0);read_word('h4c,value,0);if(value!=0)$fatal(1,"bias write invalidates cache");
         read_word('h48,value,0);if(value!=8192)$fatal(1,"activation capacity");
         write_word('h4000,'hff00aaff,1,2);read_word('h4001,value,2);
         write_word('h14,6,15,2);write_word('h18,4097,15,2);write_word('h1c,'h20,15,2);
@@ -115,12 +121,26 @@ module tb_ai_tensor;
             parsed=$fscanf(fd,"%d %d %h %h\n",kind,which,address,expected);
             if(parsed==4)begin
                 lines=lines+1;target=which;
-                if(kind==0)write_word(address,expected,15,0);
+                if(kind==0)begin
+                    if(target==0 && address>='h4000)begin
+                        if(warm)$fatal(1,"warm inference uploads weights");
+                        replay_weights=replay_weights+1;
+                    end
+                    if(target==1 && address>='h2000 && address<'h2100)begin
+                        if(warm)$fatal(1,"warm inference uploads biases");
+                        replay_biases=replay_biases+1;
+                    end
+                    if(target==0 && address>='h1000 && address<'h2800)
+                        $fatal(1,"CPU A/B upload in production replay");
+                    write_word(address,expected,15,0);
+                end
                 else if(kind==2)begin
+                    golden_bytes=golden_bytes+1;
                     read_word(address & 16'hfffc,value,0);
                     if(((value>>(address[1:0]*8))&255)!=expected)
                         $fatal(1,"golden activation line=%0d address=%h got=%h expected=%h",lines,address,value,expected);
                 end else begin
+                    if(target==0 && address=='h3c && expected!=0)warm=1;
                     read_word(address,value,0);tries=0;
                     if(address=='h10 && expected==2)begin
                         while(value!=2 && tries<100000)begin
@@ -133,7 +153,9 @@ module tb_ai_tensor;
             end
         end
         $fclose(fd);
-        $display("AITM RTL PASS: production full-model replay, 6070 golden bytes, direct MAC epilogue, local gather/pool, bounds and abort (%0d records)",lines);
+        if(!warm || replay_weights!=11060 || replay_biases!=60 || golden_bytes!=12140)
+            $fatal(1,"cold/warm replay coverage weights=%0d biases=%0d golden=%0d",replay_weights,replay_biases,golden_bytes);
+        $display("AITM RTL PASS: cold/warm production replay, golden bytes, resident weights/biases, local gather/pool, bounds and abort (%0d records)",lines);
         $finish;
     end
     initial begin #100000000; $fatal(1,"integrated RTL timeout");end

@@ -25,7 +25,18 @@ window.fetch = async (url, options) => {
   else if (url.startsWith('/api/infer/')) {
     if (!(options.body instanceof Uint8Array) || options.body.length !== 784 || options.headers['Content-Type'] !== 'application/octet-stream')
       throw new Error('Incorrect binary transfer');
-    if (url.includes('/mnist?')) { status = 503; result = {error:'unsupported'}; }
+    if (url.includes('/mnist?')) {
+      if (!fixtures[0].available) { status = 503; result = {error:'unsupported'}; }
+      else {
+        const hit = Boolean(window.__modelLoaded);
+        window.__modelLoaded = true;
+        const values = [-4,1,2,-3,10,3,-2,0,1,-1];
+        result = {status:'ok',backend:'fpga',latency_us:4000,predicted_class:4,
+          values,scores:values.map(v=>v/128),accelerated_macs:281640,
+          accelerator_cycles:204086,accelerator_clock_hz:100000000,
+          model_cache_hit:hit,model_upload_words:hit?0:11060,bias_upload_words:hit?0:60};
+      }
+    }
     else {
       let crc = 0xffffffff, sum = 0;
       for (const v of options.body) { sum += v; crc ^= v; for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1)); }
@@ -82,6 +93,17 @@ SMOKE = r"""
     for (let i = 0; i < 100 && document.getElementById('predict').disabled; i++) await wait();
     check(document.getElementById('diagnostic').textContent.includes(((expectedCrc ^ 0xffffffff) >>> 0).toString(16).padStart(8, '0')), 'uploaded pixels match board CRC');
     check(document.getElementById('diagnostic').textContent.includes('Pixel sum: ' + expectedSum), 'uploaded pixel sum');
+    // The same UI must distinguish first model upload from subsequent reuse.
+    fixtures[0].available = true;
+    document.getElementById('model').value = 'mnist';
+    document.getElementById('model').dispatchEvent(new Event('change'));
+    for (const state of ['loaded', 'reused']) {
+      document.getElementById('predict').click();
+      for (let i = 0; i < 100 && document.getElementById('predict').disabled; i++) await wait();
+      check(document.getElementById('digit').textContent === '4', 'hardware class display');
+      check(document.getElementById('message').textContent.includes('Model ' + state), 'model cache state ' + state);
+      check(document.getElementById('fpga-time').textContent === '2040.86 µs', 'model loader cycles included');
+    }
     checks.push('browser: registry, health, MNIST error, binary POST, diagnostic labeling, preview, image upload and exact CRC passed');
     if (document.documentElement.dataset.failed) throw new Error(document.documentElement.dataset.failed);
     document.documentElement.dataset.tests = 'passed';
@@ -100,10 +122,13 @@ def main():
         raise SystemExit("Install Chromium/Chrome or supply --browser")
     out = ROOT / "build/http-web-tests"
     out.mkdir(parents=True, exist_ok=True)
-    html = (WEB / "index.html").read_text().replace('<link rel="stylesheet" href="/style.css">',
-        "<style>" + (WEB / "style.css").read_text() + "</style>")
+    html, count = re.subn(r'<link\b(?=[^>]*\bhref="/style\.css")[^>]*>',
+        lambda _: "<style>" + (WEB / "style.css").read_text() + "</style>", (WEB / "index.html").read_text())
+    assert count == 1, "Expected one local stylesheet"
     for name in ("preprocess.js", "app.js"):
-        html = html.replace(f'<script src="/{name}"></script>', "<script>" + (WEB / name).read_text() + "</script>")
+        html, count = re.subn(r'<script\b(?=[^>]*\bsrc="/' + re.escape(name) + r'")[^>]*>\s*</script>',
+            lambda _: "<script>" + (WEB / name).read_text() + "</script>", html)
+        assert count == 1, f"Expected one local script: {name}"
     html = html.replace("</head>", "<script>" + MOCK + "</script></head>")
     html = html.replace("</body>", "<script>" + (ROOT / "tests/web/preprocess_tests.js").read_text() + "</script></body>")
     fixture = out / "fixture.html"

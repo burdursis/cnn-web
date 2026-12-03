@@ -132,7 +132,7 @@ function selectModel() {
   $('model-info').textContent = m.diagnostic_only ?
       'Integrity test only. Returns CRC32 and pixel sum; no digit recognition.' :
       m.available ?
-      'All inference operators and intermediate tensors stay on FPGA. MicroBlaze loads weights and schedules commands.' :
+      'Model parameters are loaded once and reused on FPGA. All inference operators and intermediate tensors stay on FPGA.' :
       'MNIST accelerator unavailable in this firmware/hardware combination.';
   $('predict').firstChild.textContent =
       m.diagnostic_only ? 'Test tensor transfer ' : 'Predict digit ';
@@ -162,8 +162,7 @@ $('predict').onclick = async () => {
     $('latency').textContent = `${Math.round(data.latency_us / 1000)} ms`;
     $('request-time').textContent = `${elapsed.toFixed(1)} ms`;
     $('request-fps').textContent = elapsed > 0 ? `${(1000 / elapsed).toFixed(2)} FPS` : '—';
-    // These are measured hardware cycles. Fixed M/N/K means constant core time;
-    // input values never skip MAC cycles. HTTP and on-board job time can vary.
+    // MAC, tensor and weight-load cycles are fixed for this graph; HTTP/job time varies.
     if (data.accelerator_clock_hz > 0 && Number.isFinite(data.accelerator_cycles))
       $('fpga-time').textContent =
           `${(data.accelerator_cycles * 1e6 / data.accelerator_clock_hz).toFixed(2)} µs`;
@@ -186,7 +185,9 @@ $('predict').onclick = async () => {
           `MNIST label ${expectedLabel} · predicted ${data.predicted_class}. `;
       message(
           label +
-          `Signed Q1.7 logits, not probabilities. ${data.accelerated_macs || 0} MACs on FPGA; ${
+          `Signed Q1.7 logits, not probabilities. Model ${
+              data.model_cache_hit ? 'reused' :
+                                     'loaded'}. ${data.accelerated_macs || 0} MACs on FPGA; ${
               data.accelerator_cycles || 0} core cycles.`);
     } else
       throw new Error('Unexpected result schema');

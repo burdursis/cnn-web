@@ -1,6 +1,6 @@
 /* Generic MAC/local-tensor adapter. Intermediate tensors remain in the FPGA's
- * two 4 KiB activation slots. MicroBlaze uploads raw pixels, immutable weights,
- * biases and address descriptors, schedules commands, then reads ten logits.
+ * two 4 KiB activation slots. Weights and biases are uploaded once per model
+ * cache lifetime; subsequent jobs upload pixels and address descriptors only.
  * Every numerical transformation and classification decision runs in RTL. */
 #include "backend.h"
 #include "ai_tile_io.h"
@@ -17,10 +17,12 @@
 #endif
 
 typedef enum {
+    MODEL_WEIGHTS,
+    MODEL_BIASES,
     INPUT_LOAD,
     KERNEL_LOAD,
-    BIAS_LOAD,
     LOAD_B,
+    LOAD_B_WAIT,
     GATHER_START,
     OP_WAIT,
     MAC_START,
@@ -38,8 +40,22 @@ static struct {
     unsigned src, layer, base_m, base_n, tm, tn, k, cursor, words;
     uint16_t kernel_offset[256], row_offset[8];
     unsigned io_row, io_k, op;
+    unsigned weight_base[5], bias_base[5];
     phase_t phase;
 } context;
+
+/* Cache identity comes from the exported parameter digest. Both hardware tags
+ * must match; reset, a partial upload or a model change causes a full reload.
+ * This is an identity marker for trusted firmware, not a cryptographic check. */
+static uint32_t model_tag(void)
+{
+    uint32_t tag = 0;
+    for (unsigned i = 0; i < 8; ++i) {
+        unsigned c = (unsigned char)lenet_parameters_sha256[i];
+        tag = (tag << 4) | (c <= '9' ? c - '0' : c - 'a' + 10);
+    }
+    return tag ? tag : 1; /* Zero is reserved for an invalid/uninitialized cache. */
+}
 #ifdef AI_TILE_EMULATE
 extern void ai_tensor_trace(unsigned stage, unsigned address, unsigned count);
 #define TRACE(stage, address, count) ai_tensor_trace(stage, address, count)
@@ -128,6 +144,17 @@ static ai_status_t start(ai_job_t *job)
     if (!ai_tile_present())
         return AI_UNSUPPORTED;
     memset(&context, 0, sizeof context);
+    unsigned weights = 0, biases = 0;
+    for (unsigned i = 0; i < 5; ++i) {
+        const lenet_layer_t *layer = &lenet_layers[i];
+        unsigned k = layer->kernel ? layer->in_c * layer->kernel * layer->kernel : layer->in_c;
+        context.weight_base[i] = weights;
+        context.bias_base[i] = biases;
+        weights += layer->out_c * ((k + 3) / 4) * 4;
+        biases += ((layer->out_c + 3) / 4) * 4;
+    }
+    if (weights > AI_TILE_MODEL_BYTES || biases > 256)
+        return AI_UNSUPPORTED;
     context.owner = job;
     context.phase = INPUT_LOAD;
     job->execution = "fpga-local-tensors";
@@ -137,6 +164,15 @@ static ai_status_t start(ai_job_t *job)
     job->accelerator_clock_hz = 100000000;
 #endif
     abort_engines();
+    job->model_cache_hit = ai_tile_read(AI_TILE_MODEL_TAG) == model_tag() &&
+                           ai_ops_read(AI_OP_MODEL_TAG) == model_tag();
+    if (!job->model_cache_hit) {
+        // Invalidate before the first byte; publish tags only after all layers.
+        ai_tile_write(AI_TILE_MODEL_TAG, 0);
+        ai_ops_write(AI_OP_MODEL_TAG, 0);
+        tile_shape();
+        context.phase = MODEL_WEIGHTS;
+    }
     return AI_BUSY;
 }
 
@@ -177,13 +213,12 @@ static void step_kernel(void)
         ai_ops_write(AI_OP_OFFSETS + context.cursor * 4, context.kernel_offset[context.cursor]);
     if (context.cursor == context.k) {
         context.cursor = 0;
-        context.phase = BIAS_LOAD;
+        context.phase = LOAD_B;
     }
 }
 
-/* Upload each layer's bias once, without CPU replication or rescaling. The
- * direct epilogue selects the correct signed byte for each output channel. */
-static void step_biases(void)
+/* All layers' biases fit in the existing 256-byte RAM simultaneously. */
+static void step_biases(ai_job_t *job)
 {
     const lenet_layer_t *layer = &lenet_layers[context.layer];
     unsigned words = (layer->out_c + 3) / 4;
@@ -191,29 +226,39 @@ static void step_biases(void)
         uint32_t packed = 0;
         for (unsigned b = 0; b < 4 && context.cursor * 4 + b < layer->out_c; ++b)
             packed |= (uint32_t)(uint8_t)layer->biases[context.cursor * 4 + b] << (b * 8);
-        ai_ops_write(AI_OP_BIAS + context.cursor * 4, packed);
+        ai_ops_write(AI_OP_BIAS + context.bias_base[context.layer] + context.cursor * 4, packed);
+        ++job->bias_upload_words;
     }
     if (context.cursor == words) {
-        context.cursor = 0;
-        context.phase = LOAD_B;
+        if (++context.layer < 5) {
+            tile_shape();
+            context.phase = MODEL_WEIGHTS;
+        } else {
+            ai_ops_write(AI_OP_MODEL_TAG, model_tag());
+            ai_tile_write(AI_TILE_MODEL_TAG, model_tag());
+            context.layer = context.cursor = 0;
+            context.phase = INPUT_LOAD;
+        }
     }
 }
 
-/* Immutable OIHW/OI weights still use CPU PIO. Activations never traverse this
- * loop; the GATHER command writes A directly through the MAC's private port. */
-static void step_weights(void)
+/* One cold upload, preserving OIHW/OI bytes and padding each output row to a
+ * word boundary. Warm jobs never execute this loop or write B through PIO. */
+static void step_weights(ai_job_t *job)
 {
     const lenet_layer_t *layer = &lenet_layers[context.layer];
-    unsigned limit = context.tn * context.words, end = context.cursor + 16;
+    unsigned limit = layer->out_c * context.words, end = context.cursor + 16;
     if (end > limit)
         end = limit;
     unsigned bank = context.io_row, offset = context.io_k, k = context.k;
-    const int8_t *row = layer->weights + (context.base_n + bank) * k;
+    const int8_t *row = layer->weights + bank * k;
     for (; context.cursor < end; ++context.cursor) {
         uint32_t packed = 0;
         for (unsigned b = 0; b < 4 && offset + b < k; ++b)
             packed |= (uint32_t)(uint8_t)row[offset + b] << (b * 8);
-        ai_tile_write(AI_TILE_B + bank * AI_TILE_BANK_BYTES + offset, packed);
+        ai_tile_write(AI_TILE_MODEL + context.weight_base[context.layer] + context.cursor * 4,
+                      packed);
+        ++job->model_upload_words;
         offset += 4;
         if (offset >= k) {
             offset = 0;
@@ -225,8 +270,31 @@ static void step_weights(void)
     context.io_k = offset;
     if (context.cursor == limit) {
         context.cursor = 0;
-        context.phase = GATHER_START;
+        context.phase = MODEL_BIASES;
     }
+}
+
+/* Boot calls this through the runtime before opening the HTTP listener. Reuse
+ * the same bounded loader and cache tags as recovery after a hardware reset;
+ * no dummy image or numerical inference is needed to prepare the model. */
+static ai_status_t prepare(ai_job_t *job)
+{
+    if (!context.owner) {
+        ai_status_t status = start(job);
+        if (status != AI_BUSY)
+            return status;
+    }
+    if (context.owner != job)
+        return AI_BUSY;
+    if (context.phase == MODEL_WEIGHTS)
+        step_weights(job);
+    else if (context.phase == MODEL_BIASES)
+        step_biases(job);
+    if (context.phase == INPUT_LOAD) {
+        context.owner = NULL;
+        return AI_OK;
+    }
+    return AI_BUSY;
 }
 
 static void complete_tile(void)
@@ -301,18 +369,38 @@ static ai_status_t step(ai_job_t *job)
         return AI_BUSY;
     const lenet_layer_t *layer = &lenet_layers[context.layer];
     switch (context.phase) {
+    case MODEL_WEIGHTS:
+        step_weights(job);
+        break;
+    case MODEL_BIASES:
+        step_biases(job);
+        break;
     case INPUT_LOAD:
         step_input(job);
         break;
     case KERNEL_LOAD:
         step_kernel();
         break;
-    case BIAS_LOAD:
-        step_biases();
-        break;
     case LOAD_B:
-        step_weights();
+        ai_tile_write(AI_TILE_N, context.tn);
+        ai_tile_write(AI_TILE_K, context.k);
+        ai_tile_write(AI_TILE_MODEL_SOURCE,
+                      context.weight_base[context.layer] + context.base_n * context.words * 4);
+        ai_tile_write(AI_TILE_CONTROL, AI_TILE_LOAD_B);
+        context.phase = LOAD_B_WAIT;
         break;
+    case LOAD_B_WAIT: {
+        uint32_t status = ai_tile_read(AI_TILE_STATUS);
+        if (status & AI_TILE_ERROR)
+            return fail();
+        if (status & AI_TILE_DONE) {
+            uint32_t cycles = ai_tile_read(AI_TILE_CYCLES);
+            job->model_load_cycles += cycles;
+            job->accelerator_cycles += cycles;
+            context.phase = GATHER_START;
+        }
+        break;
+    }
     case GATHER_START:
         ai_tile_write(AI_TILE_M, context.tm);
         ai_tile_write(AI_TILE_N, context.tn);
@@ -342,7 +430,7 @@ static ai_status_t step(ai_job_t *job)
         ai_ops_write(AI_OP_DESTINATION, (1 - context.src) * AI_OP_SLOT_BYTES +
                                             context.base_m * layer->out_c + context.base_n);
         ai_ops_write(AI_OP_STRIDE, layer->out_c);
-        ai_ops_write(AI_OP_BIAS_BASE, context.base_n);
+        ai_ops_write(AI_OP_BIAS_BASE, context.bias_base[context.layer] + context.base_n);
         launch(AI_OP_AFFINE, context.tm * context.tn, 7u | (context.layer != 4 ? AI_OP_RELU : 0u));
         break;
     case POOL_START:
@@ -393,4 +481,5 @@ const ai_backend_t ai_fpga_backend = {"fpga",
                                       start,
                                       step,
                                       cancel,
-                                      ready};
+                                      ready,
+                                      prepare};

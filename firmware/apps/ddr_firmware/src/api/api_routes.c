@@ -290,10 +290,14 @@ void api_job_response(const ai_job_t *j, api_response_t *res)
     if (j->execution)
         append(&w,
                ",\"execution\":\"%s\",\"accelerator_cycles\":%lu,\"accelerated_macs\":%lu,"
-               "\"accelerator_clock_hz\":%lu,\"mac_cycles\":%lu,\"operator_cycles\":%lu",
+               "\"accelerator_clock_hz\":%lu,\"mac_cycles\":%lu,\"operator_cycles\":%lu,"
+               "\"model_load_cycles\":%lu,\"model_cache_hit\":%s,\"model_upload_words\":%lu,"
+               "\"bias_upload_words\":%lu",
                j->execution, (unsigned long)j->accelerator_cycles,
                (unsigned long)j->accelerated_macs, (unsigned long)j->accelerator_clock_hz,
-               (unsigned long)j->mac_cycles, (unsigned long)j->operator_cycles);
+               (unsigned long)j->mac_cycles, (unsigned long)j->operator_cycles,
+               (unsigned long)j->model_load_cycles, j->model_cache_hit ? "true" : "false",
+               (unsigned long)j->model_upload_words, (unsigned long)j->bias_upload_words);
     append(&w, "}");
     finish(&w);
 }

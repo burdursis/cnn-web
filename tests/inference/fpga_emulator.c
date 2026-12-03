@@ -11,6 +11,8 @@
 #include "inference/model_registry.h"
 #include "inference/ai_tile_io.h"
 static uint32_t a[512], b[512], m, n, k, status, cycles;
+static uint32_t model[AI_TILE_MODEL_BYTES / 4], model_source, weight_tag, bias_tag;
+static unsigned weight_writes, bias_writes, load_commands;
 static int32_t c[64];
 static FILE *trace;
 static unsigned trace_stage;
@@ -49,6 +51,10 @@ static int byte_at(const uint32_t *words, unsigned bank, unsigned index)
 
 uint32_t ai_tile_read(uint32_t offset)
 {
+    if (offset == AI_TILE_MODEL_TAG) {
+        record(1, 0, offset, weight_tag);
+        return weight_tag;
+    }
     if (offset == 0x10) {
         record(1, 0, offset, status);
         return status;
@@ -66,7 +72,22 @@ uint32_t ai_tile_read(uint32_t offset)
 void ai_tile_write(uint32_t offset, uint32_t value)
 {
     record(0, 0, offset, value);
-    assert(offset < AI_TILE_A || offset >= AI_TILE_B); /* CPU must never upload A. */
+    assert(offset < AI_TILE_A || offset >= AI_TILE_B + 2048); /* No CPU A or B uploads. */
+    if (offset >= AI_TILE_MODEL && offset < AI_TILE_MODEL + AI_TILE_MODEL_BYTES) {
+        model[(offset - AI_TILE_MODEL) / 4] = value;
+        weight_tag = 0;
+        ++weight_writes;
+        return;
+    }
+    if (offset == AI_TILE_MODEL_TAG) {
+        weight_tag = value;
+        return;
+    }
+    if (offset == AI_TILE_MODEL_SOURCE) {
+        assert(!(value & 3) && value < AI_TILE_MODEL_BYTES);
+        model_source = value;
+        return;
+    }
     if (offset >= 0x1000 && offset < 0x1800) {
         a[(offset - 0x1000) / 4] = value;
         return;
@@ -92,13 +113,33 @@ void ai_tile_write(uint32_t offset, uint32_t value)
         status = 0;
         return;
     }
+    if (value == AI_TILE_LOAD_B) {
+        unsigned words = (k + 3) / 4;
+        assert(weight_tag && n && n <= 8 && k && k <= 256);
+        assert(model_source + n * words * 4 <= AI_TILE_MODEL_BYTES);
+        if (fail_next == 2) {
+            fail_next = 0;
+            status = 4;
+            return;
+        }
+        if (hold_busy == 2) {
+            status = 1;
+            return;
+        }
+        for (unsigned col = 0; col < n; ++col)
+            memcpy(b + col * 64, model + model_source / 4 + col * words, words * 4);
+        cycles = 2 * n * words;
+        status = AI_TILE_DONE;
+        ++load_commands;
+        return;
+    }
     assert(value == 1 && m && m <= 8 && n && n <= 8 && k && k <= 256);
-    if (fail_next == 2) {
+    if (fail_next == 3) {
         fail_next = 0;
         status = 4;
         return;
     }
-    if (hold_busy == 2) {
+    if (hold_busy == 3) {
         status = 1;
         return;
     }
@@ -118,7 +159,9 @@ static unsigned source, destination, stride, bias_base, channels, width;
 uint32_t ai_ops_read(uint32_t offset)
 {
     uint32_t value;
-    if (offset == AI_OP_STATUS)
+    if (offset == AI_OP_MODEL_TAG)
+        value = bias_tag;
+    else if (offset == AI_OP_STATUS)
         value = op_status;
     else if (offset == AI_OP_CYCLES)
         value = op_cycles;
@@ -144,6 +187,10 @@ static int signed_byte(uint8_t value)
 void ai_ops_write(uint32_t offset, uint32_t value)
 {
     record(0, 1, offset, value);
+    if (offset == AI_OP_MODEL_TAG) {
+        bias_tag = value;
+        return;
+    }
     if (offset >= AI_OP_ACTIVATION && offset < AI_OP_ACTIVATION + 8192) {
         unsigned address = offset - AI_OP_ACTIVATION;
         for (unsigned b = 0; b < 4; ++b)
@@ -160,6 +207,8 @@ void ai_ops_write(uint32_t offset, uint32_t value)
         return;
     }
     if (offset >= AI_OP_BIAS && offset < AI_OP_BIAS + 256) {
+        bias_tag = 0;
+        ++bias_writes;
         for (unsigned b = 0; b < 4; ++b)
             bias_bytes[offset - AI_OP_BIAS + b] = (uint8_t)(value >> (b * 8));
         return;
@@ -273,15 +322,31 @@ void ai_ops_write(uint32_t offset, uint32_t value)
 
 int main(int argc, char **argv)
 {
-    uint8_t pixels[784];
+    uint8_t pixels[784] = {0};
     ai_init();
     const char *path = getenv("AI_MMIO_TRACE");
     if (path) {
         mmio = fopen(path, "w");
         assert(mmio);
     }
+    // Boot prepares the complete model before the first HTTP inference. It
+    // must neither consume a dummy input nor execute a numerical command.
+    ai_status_t prepared;
+    unsigned prepare_slices = 0;
+    while ((prepared = ai_prepare(1)) == AI_BUSY) {
+        ai_job_t *blocked;
+        assert(++prepare_slices < 10000);
+        assert(ai_submit(ai_model_find("mnist"), (ai_input_t){pixels, 784}, "fpga", 1, &blocked) ==
+                   AI_BUSY &&
+               !blocked);
+    }
+    assert(prepared == AI_OK && weight_writes == 11060 && bias_writes == 60);
+    assert(weight_tag && bias_tag && activation_writes == 0 && load_commands == 0);
+    assert(ai_prepare(10000) == AI_OK && weight_writes == 11060 && bias_writes == 60);
     while (fread(pixels, 1, 784, stdin) == 784) {
         activation_reads = activation_writes = 0;
+        weight_writes = bias_writes = load_commands = 0;
+        unsigned was_cached = weight_tag != 0 && bias_tag != 0;
         ai_job_t *job, *other;
         assert(ai_submit(ai_model_find("mnist"), (ai_input_t){pixels, 784}, "fpga", 0, &job) ==
                AI_OK);
@@ -297,8 +362,13 @@ int main(int argc, char **argv)
         while (job->state == AI_JOB_RUNNING && iterations++ < 100000)
             ai_step(1);
         assert(job->state == AI_JOB_DONE && job->status == AI_OK && job->output.size == 10);
-        assert(job->accelerated_macs == 281640 && job->accelerator_cycles == 181966 &&
-               job->mac_cycles == 9644 && job->operator_cycles == 172322);
+        assert(job->accelerated_macs == 281640 && job->accelerator_cycles == 204086 &&
+               job->mac_cycles == 9644 && job->operator_cycles == 172322 &&
+               job->model_load_cycles == 22120 && load_commands == 31);
+        assert(job->model_cache_hit == was_cached);
+        assert(weight_writes == (was_cached ? 0 : 11060));
+        assert(bias_writes == (was_cached ? 0 : 60));
+        assert(job->model_upload_words == weight_writes && job->bias_upload_words == bias_writes);
         assert(job->accelerator_clock_hz == 100000000);
         assert(job->has_classification);
         unsigned expected_class = 0;
@@ -325,8 +395,8 @@ int main(int argc, char **argv)
     ai_release(job);
     assert(ai_submit(ai_model_find("mnist"), (ai_input_t){pixels, 784}, "fpga", 0, &job) == AI_OK);
     ai_release(job);
-    /* Verify ownership cleanup while either independent engine is active. */
-    for (unsigned engine = 1; engine <= 2; ++engine) {
+    /* Verify ownership cleanup during tensor, B loader and MAC execution. */
+    for (unsigned engine = 1; engine <= 3; ++engine) {
         hold_busy = engine;
         assert(ai_submit(ai_model_find("mnist"), (ai_input_t){pixels, 784}, "fpga", 0, &job) ==
                AI_OK);
@@ -354,5 +424,52 @@ int main(int argc, char **argv)
                op_status == 0);
         ai_release(job);
     }
+    // A software runtime restart keeps hardware tags; hardware reset/tag loss,
+    // changed identity and interrupted cold loads must all trigger full reload.
+    for (unsigned scenario = 0; scenario < 5; ++scenario) {
+        ai_init();
+        if (scenario == 1)
+            weight_tag = 0;
+        if (scenario == 2)
+            bias_tag = 0;
+        if (scenario == 3)
+            weight_tag ^= 1;
+        if (scenario == 4) {
+            weight_tag = 0;
+            assert(ai_submit(ai_model_find("mnist"), (ai_input_t){pixels, 784}, "fpga", 0, &job) ==
+                   AI_OK);
+            ai_step(1);
+            assert(!weight_tag && !bias_tag);
+            ai_release(job);
+        }
+        weight_writes = bias_writes = 0;
+        assert(ai_submit(ai_model_find("mnist"), (ai_input_t){pixels, 784}, "fpga", 0, &job) ==
+               AI_OK);
+        for (unsigned i = 0; job->state == AI_JOB_RUNNING && i < 100000; ++i)
+            ai_step(1);
+        assert(job->state == AI_JOB_DONE && job->status == AI_OK);
+        assert(job->model_cache_hit == (scenario == 0));
+        assert(weight_writes == (scenario == 0 ? 0 : 11060));
+        assert(bias_writes == (scenario == 0 ? 0 : 60));
+        ai_release(job);
+    }
+    // A startup timeout synchronously cancels the partial upload. Preparation
+    // remains terminal until a new initialization, which safely starts again.
+    ai_init();
+    weight_tag = 0;
+    assert(ai_prepare(1) == AI_BUSY);
+    assert(ai_prepare(5001) == AI_TIMEOUT);
+    assert(ai_prepare(5002) == AI_TIMEOUT && !weight_tag && !bias_tag);
+    ai_init();
+    prepare_slices = 0;
+    while ((prepared = ai_prepare(1)) == AI_BUSY)
+        assert(++prepare_slices < 10000);
+    assert(prepared == AI_OK && weight_tag && bias_tag);
+    weight_writes = bias_writes = 0;
+    assert(ai_submit(ai_model_find("mnist"), (ai_input_t){pixels, 784}, "fpga", 1, &job) == AI_OK);
+    while (job->state == AI_JOB_RUNNING)
+        ai_step(2);
+    assert(job->status == AI_OK && job->model_cache_hit && !weight_writes && !bias_writes);
+    ai_release(job);
     return 0;
 }

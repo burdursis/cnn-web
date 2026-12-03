@@ -1,10 +1,11 @@
 # Bounded neural accelerator proposal — ABI 1.1
 
 **Future DMA/descriptor design. This ABI is not implemented.** The running
-bring-up implementation has a distinct [ABI 0.1 PIO interface](bringup.md),
-64 MACs, bounded 8x8x256 GEMM and a [generic vector engine](full_offload.md)
+implementation has a distinct [ABI 0.2 PIO interface](bringup.md),
+64 MACs, bounded 8x8x256 GEMM and a [local-tensor engine](local_tensors.md)
 for all remaining numerical operations. CPU work is byte transfer/scheduling. It reuses the pinned
-pretrained model unchanged. The larger bounds, DMA and interrupts in this document remain future stages;
+pretrained model unchanged and [caches parameters](resident_model.md) in FPGA RAM.
+The larger bounds, DMA and interrupts in this document remain future stages;
 the implemented vector register interface is separate.
 
 ## Data path and integration
@@ -55,7 +56,7 @@ indefinitely: limit outstanding bursts and assess contention with active HTTP.
 Capability bits are authoritative. ABI compatibility does not imply operator
 availability. The initial bring-up demo used CPU epilogues. The current PIO
 profile offloads input conversion, affine/ReLU, pooling and argmax as described
-in [complete numerical offload](full_offload.md). This future descriptor design
+in [local tensors](local_tensors.md). This future descriptor design
 would combine those operations with larger GEMM bounds and DDR transfers.
 MOVE, Q31 REQUANTIZE and a generic Conv2D frontend remain independently
 capability-gated; absent operations fail explicitly.

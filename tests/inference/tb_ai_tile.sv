@@ -50,19 +50,33 @@ module tb_ai_tile;
     function automatic integer b(input integer c,input integer k,input integer seed);
         b=((c*29+k*11+seed*13)%256)-128;
     endfunction
-    task automatic matrix(input integer m,input integer n,input integer k,input integer seed);
+    task automatic matrix(input integer m,input integer n,input integer k,input integer seed,input integer resident);
         reg[31:0] packed_word,status,value;
-        integer r,c,p,j,expected,tries,av,bv;
+        integer r,c,p,j,expected,tries,av,bv,model_start;
         begin
+            model_start=resident==2 ? 49152-n*((k+3)/4)*4 : 0;
             for(r=0;r<m;r=r+1) for(p=0;p<k;p=p+4) begin
                 packed_word=0;for(j=0;j<4 && p+j<k;j=j+1) packed_word=packed_word|((a(r,p+j,seed)&255)<<(j*8));
                 write_word(16'h1000+r*256+p,packed_word,15,0);
             end
             for(c=0;c<n;c=c+1) for(p=0;p<k;p=p+4) begin
                 packed_word=0;for(j=0;j<4 && p+j<k;j=j+1) packed_word=packed_word|((b(c,p+j,seed)&255)<<(j*8));
-                write_word(16'h2000+c*256+p,packed_word,15,0);
+                if(resident)write_word(16'h4000+model_start+c*((k+3)/4)*4+p,packed_word,15,0);
+                else write_word(16'h2000+c*256+p,packed_word,15,0);
             end
-            write_word('h14,m,15,0);write_word('h18,n,15,0);write_word('h1c,k,15,0);write_word('hc,1,15,0);
+            write_word('h14,m,15,0);write_word('h18,n,15,0);write_word('h1c,k,15,0);
+            if(resident)begin
+                write_word('h3c,'h12345678,15,0);write_word('h38,model_start,15,0);write_word('hc,8,15,0);
+                if(k==256)begin
+                    write_word('h4000,0,15,2);write_word('h3c,0,15,2);write_word('h2000,0,15,2);
+                end
+                tries=0;status=0;
+                while(status!=2 && tries<1000)begin read_word('h10,status,0);tries=tries+1;end
+                if(status!=2)$fatal(1,"resident B loader timeout");
+                read_word('h20,value,0);if(value!=2*n*((k+3)/4))$fatal(1,"B loader cycles");
+                read_word('h3c,value,0);if(value!='h12345678)$fatal(1,"B loader corrupted tag");
+            end
+            write_word('hc,1,15,0);
             if(k==256) begin
                 write_word('h1000,'hdeadbeef,15,2); // busy write must be rejected
                 read_word('h3000,value,2);
@@ -85,12 +99,27 @@ module tb_ai_tile;
     initial begin
         #100;@(negedge clk);resetn=1;
         read_word(0,v,0);if(v!='h41493634) $fatal;
+        read_word(4,v,0);if(v!=2)$fatal;
+        read_word(8,v,0);if(v!=7)$fatal;
+        read_word('h40,v,0);if(v!=49152)$fatal;
+        read_word('h3c,v,0);if(v!=0)$fatal;
         read_word('h28,v,0);if(v!=64) $fatal;
         write_word('hc,1,15,2);read_word('h10,v,0);if(v!=4) $fatal;
         write_word('hc,2,15,0);
         write_word('h14,9,15,2);write_word('h14,1,1,2);read_word('hffff,v,2);
-        matrix(8,8,256,1); matrix(6,3,25,2); matrix(1,2,84,3);
-        matrix(8,8,150,4);matrix(2,7,1,5);matrix(1,1,120,6);
+        matrix(8,8,256,1,1); matrix(6,3,25,2,1); matrix(1,2,84,3,0);
+        matrix(8,8,150,4,2);matrix(2,7,1,5,2);matrix(1,1,120,6,0);
+        // Incomplete model writes cannot leave a valid cache identity. Bounds
+        // reject a load crossing the end of model RAM instead of wrapping.
+        write_word('h4000,0,1,2);write_word('h4001,0,15,2);
+        write_word('h38,2,15,2);write_word('h38,49152,15,2);
+        write_word('h38,49148,15,0);write_word('h18,8,15,0);write_word('h1c,256,15,0);
+        write_word('hc,8,15,2);write_word('hc,2,15,0);
+        write_word('h4000,0,15,0);read_word('h3c,v,0);if(v!=0)$fatal(1,"model write invalidation");
+        write_word('h38,0,15,0);write_word('hc,8,15,2);write_word('hc,2,15,0);
+        write_word('h3c,'h12345678,15,0);write_word('hc,8,15,0);write_word('hc,4,15,0);
+        read_word('h10,v,0);if(v!=0)$fatal(1,"B loader abort");
+        read_word('h3c,v,0);if(v!='h12345678)$fatal(1,"abort must retain model");
         // Byte strobes, negative bytes, and a restart after abort.
         write_word('h1000,'hffffffff,15,0);write_word('h1000,'h11223344,5,0);
         write_word('h2000,'h01010101,15,0);
@@ -98,8 +127,10 @@ module tb_ai_tile;
         read_word('h10,v,0);read_word('h3000,v,0);if($signed(v)!=100) $fatal(1,"byte strobe mismatch");
         write_word('h1c,256,15,0);write_word('hc,1,15,0);write_word('hc,4,15,0);
         read_word('h10,v,0);if(v!=0) $fatal(1,"abort did not quiesce");
-        matrix(1,1,25,7);
-        $display("AI64 RTL PASS: signed MACs, tails, K=256, AXI split channels/backpressure, strobes, errors and abort");
+        matrix(1,1,25,7,1);
+        @(negedge clk);resetn=0;repeat(3)@(negedge clk);resetn=1;
+        read_word('h3c,v,0);if(v!=0)$fatal(1,"hardware reset invalidates model");
+        $display("AI64 RTL PASS: signed MACs, resident B loads, bounds, cache tags, tails, AXI and abort/reset");
         $finish;
     end
     initial begin #20000000;$fatal(1,"test timeout");end

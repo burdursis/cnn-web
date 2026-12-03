@@ -21,6 +21,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host",default="192.168.1.50")
     parser.add_argument("--count",type=int,default=1000)
+    parser.add_argument("--require-preloaded",action="store_true",help="Require zero model uploads starting with the first inference")
     parser.add_argument("--report",type=Path,default=ROOT/"build/accelerator/board-results.json")
     args=parser.parse_args()
     if not 1<=args.count<=1000: parser.error("count must be 1..1000")
@@ -72,14 +73,23 @@ def main():
                 assert status==200, (status,result)
                 assert result["backend"]=="fpga" and result["execution"]=="fpga-local-tensors",result
                 assert result["values"]==expected[index].astype(int).tolist(),(index,result,expected[index])
-                assert result["accelerated_macs"]==281640 and result["accelerator_cycles"]==181966,result
+                assert result["accelerated_macs"]==281640 and result["accelerator_cycles"]==204086,result
                 assert result["mac_cycles"]==9644 and result["operator_cycles"]==172322,result
+                assert result["model_load_cycles"]==22120,result
+                if args.require_preloaded:
+                    assert result["model_cache_hit"] and result["model_upload_words"]==0 and result["bias_upload_words"]==0,result
+                if result["model_cache_hit"]:
+                    assert result["model_upload_words"]==0 and result["bias_upload_words"]==0,result
+                else:
+                    assert iteration==0 and result["model_upload_words"]==11060 and result["bias_upload_words"]==60,result
                 assert result["accelerator_clock_hz"]==100000000,result
                 prediction=int(expected[index].argmax());assert result["predicted_class"]==prediction
                 confusion[int(labels[index])][prediction]+=1
                 records.append({"bulk_index":index,"label":int(labels[index]),"predicted":prediction,
                                 "latency_us":result["latency_us"],"http_wall_ms":request_elapsed,
-                                "values":result["values"]})
+                                "model_cache_hit":result["model_cache_hit"],
+                                "model_upload_words":result["model_upload_words"],
+                                "bias_upload_words":result["bias_upload_words"],"values":result["values"]})
                 if iteration%25==0:
                     checkpoint()
                     print(f"FPGA {iteration+1}/{args.count}: exact logits, latency {result['latency_us']/1000:.1f} ms; transport retries {len(transport_errors)}",flush=True)
@@ -99,9 +109,11 @@ def main():
         "labels_sha256":hashlib.sha256(labels[order].astype(np.uint8).tobytes()).hexdigest(),
         "reference_logits_sha256":hashlib.sha256(expected[order].astype(np.int8).tobytes()).hexdigest(),
         "samples":len(records),"correct":correct,"accuracy_percent":100*correct/len(records),"confusion_matrix":confusion,
-        "all_logits_match_upstream":True,"macs_per_image":281640,"core_cycles_per_image":181966,
+        "all_logits_match_upstream":True,"macs_per_image":281640,"core_cycles_per_image":204086,
         "mac_cycles_per_image":9644,"operator_cycles_per_image":172322,
-        "core_clock_hz":100000000,"core_active_us":1819.66,
+        "model_load_cycles_per_image":22120,"core_clock_hz":100000000,"core_active_us":2040.86,
+        "warm_samples":sum(r["model_cache_hit"] for r in records),
+        "preloaded_required":args.require_preloaded,"first_request_cache_hit":records[0]["model_cache_hit"],
         "mac_array_utilization_percent":100*281640/(64*9644),
         "latency_resolution_us":1000,"elapsed_seconds":elapsed,"measured_throughput_fps":len(records)/elapsed,
         "health_requests":len(health),"health_max_ms":max(health) if health else None,
@@ -109,6 +121,8 @@ def main():
         "busy_events":busy_events,
         "continuous_health_success":not health_errors,
         "latency_ms":distribution(job_ms),"http_wall_ms":distribution(http_ms),"records":records}
+    warm_ms=[r["latency_us"]/1000 for r in records if r["model_cache_hit"]]
+    if warm_ms: report["warm_latency_ms"]=distribution(warm_ms)
     args.report.parent.mkdir(parents=True,exist_ok=True)
     args.report.write_text(json.dumps(report,indent=2)+"\n")
     args.report.with_suffix(".partial.json").unlink(missing_ok=True)

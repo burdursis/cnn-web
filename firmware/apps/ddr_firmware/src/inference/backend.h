@@ -16,7 +16,8 @@ typedef struct ai_backend {
     ai_status_t (*start)(ai_job_t *job);
     ai_status_t (*step)(ai_job_t *job);
     void (*cancel)(ai_job_t *job);
-    int (*ready)(void); /* Optional admission check; false returns AI_BUSY. */
+    int (*ready)(void);                    /* Optional admission check; false returns AI_BUSY. */
+    ai_status_t (*prepare)(ai_job_t *job); /* Optional bounded startup work, before HTTP listens. */
 } ai_backend_t;
 
 extern const ai_backend_t ai_cpu_backend, ai_fpga_backend;

@@ -39,6 +39,13 @@ int main(void)
     if (network_init())
         halt("EthernetLite init");
     ai_init();
+    xil_printf("INFERENCE PREPARE START\r\n");
+    ai_status_t preparation;
+    while ((preparation = ai_prepare(network_uptime_ms())) == AI_BUSY)
+        network_step();
+    if (preparation != AI_OK)
+        halt("inference preparation");
+    xil_printf("INFERENCE PREPARE OK\r\n");
     if (http_server_start(HTTP_PORT) != ERR_OK)
         halt("HTTP listen");
     xil_printf("HTTP READY\r\nAPPLICATION BOOT OK\r\n");

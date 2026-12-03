@@ -1,5 +1,10 @@
 # Proposed AXI4-Lite registers — ABI 1.1
 
+For the implemented ABI 0.2 maps, see [AI64 MAC registers](bringup.md#register-abi-02)
+and [resident model additions](resident_model.md#register-additions). The
+[local-tensor operation map](local_tensors.md#interfaces-and-compatibility)
+retains its offsets with the ABI/capability changes documented there.
+
 All registers are aligned 32-bit little-endian. This register map is a proposal,
 not an address implemented in the current bitstream. MMIO base remains unassigned.
 Writes to RO or reserved fields return SLVERR. Command setup writes while busy
@@ -57,7 +62,8 @@ timeout alone.
 Discovery: validate ID, require supported ABI major, inspect minor and command
 size, then capabilities and per-op limits before registering the FPGA backend.
 Older software ignores only documented additive minor fields; unknown mandatory
-flags/opcodes fail. No backend is marked available on the current XSA.
+flags/opcodes fail. No ABI 1.1 backend is implemented in the current XSA; the
+running MNIST backend uses the separate AI64/AITM ABI 0.2 interfaces.
 
 ABI 1.1 is an additive proposal: command size stays 128, opcode 8 retains Q31
 nearest rounding, and opcode 9 explicitly selects floor-shift quantization.

@@ -1,5 +1,11 @@
 # Direct MAC epilogue and FPGA-resident activation tensors
 
+The activation architecture below is retained in the current
+[resident-model ABI 0.2](resident_model.md). The ABI 0.1 IDs/capabilities and
+181,966-cycle total below describe the earlier profile, which uploaded weights
+on every image. Current firmware uploads all parameters once after reset and
+adds model RAM/LOAD_B plus tag registers; consult that document for the additions.
+
 The local-tensor profile replaces the earlier CPU-managed activation transfers.
 Two 4 KiB slots live in FPGA memory. The CPU uploads raw pixels once, loads the
 unchanged model weights/biases and address tables, schedules generic commands,

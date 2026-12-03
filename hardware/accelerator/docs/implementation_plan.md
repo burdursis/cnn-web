@@ -4,6 +4,11 @@ Updated 3 December 2026. The [local-tensor profile](local_tensors.md) now
 connects MAC C directly to bias/ReLU and keeps all intermediate activations
 in FPGA block RAM. It preserves the imported model and generic MAC core.
 
+The current implementation additionally uses [resident model ABI 0.2](resident_model.md):
+weights/biases load once during startup before HTTP, jobs upload none, and 31 hardware
+LOAD_B commands bring the counted total to 204,086 cycles. ABI 0.1 and numeric
+totals in the historical planning sections below refer to earlier profiles.
+
 The initial plan/import audit is complete. The user
 then requested direct FPGA execution. A generic 64-MAC PIO core, cooperative
 MicroBlaze adapter, signed-logit API and authentic browser presets are now

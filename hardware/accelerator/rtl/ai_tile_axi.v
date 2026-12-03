@@ -1,5 +1,5 @@
 // Module: Vivado-compatible wrapper exposing the generic SystemVerilog core as an AXI-Lite module reference.
-// Generic 8x8 INT8 outer-product MAC tile. Bring-up ABI 0.1, programmed I/O.
+// Generic 8x8 INT8 outer-product MAC tile. ABI 0.2, resident model RAM.
 // No model weights, image dimensions, layer order or class count in this RTL.
 module ai_tile_axi (
     (* X_INTERFACE_PARAMETER = "XIL_INTERFACENAME CLK, ASSOCIATED_BUSIF S_AXI, ASSOCIATED_RESET resetn, FREQ_HZ 100000000" *)

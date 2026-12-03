@@ -33,6 +33,7 @@ module ai_tensor_core (
     reg busy, done, error;
     reg command_valid_q;
     reg [31:0] cycles;
+    reg [31:0] model_tag;
     reg [3:0] state;
     reg [12:0] cursor;
     reg [16:0] read_address, destination_row;
@@ -135,6 +136,7 @@ module ai_tensor_core (
             opcode<=0; count<=0; source<=0; destination<=0; stride<=0;
             channels<=0; width<=0; bias_base<=0; configuration<=0;
             busy<=0; done<=0; error<=0; cycles<=0; state<=IDLE;
+            model_tag<=0;
             local_a_addr<=0; local_a_data<=0; local_a_strobe<=0; local_c_index<=0;
             cursor<=0; gather_row<=0; gather_k<=0; affine_row<=0; affine_column<=0;
             best_value<=-128; best_index<=0;
@@ -257,6 +259,7 @@ module ai_tensor_core (
                         else if(opcode==GATHER)state<=G_ADDRESS;else state<=READ;
                     end else begin error<=1;s_axi_bresp<=2;end
                 end else case(write_address)
+                    'h4c:model_tag<=write_data;
                     'h14:if(write_data>=1 && write_data<=5)opcode<=write_data[2:0];else s_axi_bresp<=2;
                     'h18:if(write_data>=1 && write_data<=4096)count<=write_data[12:0];else s_axi_bresp<=2;
                     'h1c:if((write_data & 32'hfffffee0)==0)configuration<=write_data[8:0];else s_axi_bresp<=2;
@@ -269,7 +272,7 @@ module ai_tensor_core (
                     default:begin
                         if(write_address>='h1000 && write_address<'h1400 && write_data<4096)begin end
                         else if(write_address>='h80 && write_address<'ha0 && write_data<8192)begin end
-                        else if(write_address>='h2000 && write_address<'h2100)begin end
+                        else if(write_address>='h2000 && write_address<'h2100)begin model_tag<=0;end
                         else if(public_memory_write)begin end
                         else s_axi_bresp<=2;
                     end
@@ -279,9 +282,9 @@ module ai_tensor_core (
                 s_axi_rvalid<=1;s_axi_rresp<=0;s_axi_rdata<=0;
                 if(s_axi_araddr[1:0]!=0)s_axi_rresp<=2;
                 else case(s_axi_araddr)
-                    'h00:s_axi_rdata<=32'h4149544d; // AITM, local tensor ABI 0.1
-                    'h04:s_axi_rdata<=1;
-                    'h08:s_axi_rdata<=31;
+                    'h00:s_axi_rdata<=32'h4149544d; // AITM, local tensor ABI 0.2
+                    'h04:s_axi_rdata<=2;
+                    'h08:s_axi_rdata<=63;
                     'h10:s_axi_rdata<={29'd0,error,done,busy};
                     'h14:s_axi_rdata<=opcode;
                     'h18:s_axi_rdata<=count;
@@ -297,6 +300,7 @@ module ai_tensor_core (
                     'h40:s_axi_rdata<=channels;
                     'h44:s_axi_rdata<=width;
                     'h48:s_axi_rdata<=8192;
+                    'h4c:s_axi_rdata<=model_tag;
                     default:if(public_memory_read)begin memory_pending<=1;s_axi_rvalid<=0;end else s_axi_rresp<=2;
                 endcase
             end

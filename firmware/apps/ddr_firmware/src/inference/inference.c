@@ -5,6 +5,8 @@
 #include <string.h>
 #include <math.h>
 static ai_job_t jobs[AI_MAX_JOBS];
+static ai_job_t preparation;
+static size_t prepare_index;
 /* There are two software job slots. The FPGA backend serializes ownership of one physical
  * engine. This layer manages job lifetime without interpreting model layers. */
 static const ai_backend_t *const backends[] = {&ai_cpu_backend, &ai_fpga_backend};
@@ -81,6 +83,42 @@ const ai_backend_t *ai_select_backend(const ai_model_t *m, const char *name)
 void ai_init(void)
 {
     memset(jobs, 0, sizeof jobs);
+    memset(&preparation, 0, sizeof preparation);
+    prepare_index = 0;
+}
+
+/* Prepare backend-owned immutable state before HTTP can admit inference jobs.
+ * Reuse the ordinary cancel contract so timed-out startup never leaves an owner. */
+ai_status_t ai_prepare(uint32_t now_ms)
+{
+    while (prepare_index < ai_backend_count()) {
+        const ai_backend_t *b = backends[prepare_index];
+        if (!b->available || !b->prepare) {
+            ++prepare_index;
+            continue;
+        }
+        if (preparation.state == AI_JOB_DONE)
+            return preparation.status;
+        if (preparation.state == AI_JOB_FREE) {
+            preparation.state = AI_JOB_RUNNING;
+            preparation.started_ms = now_ms;
+            preparation.backend = b;
+        }
+        ai_status_t status = (uint32_t)(now_ms - preparation.started_ms) >= 5000
+                                 ? AI_TIMEOUT
+                                 : b->prepare(&preparation);
+        if (status == AI_BUSY)
+            return status;
+        if (status != AI_OK && status != AI_UNSUPPORTED) {
+            b->cancel(&preparation);
+            preparation.state = AI_JOB_DONE;
+            preparation.status = status;
+            return status;
+        }
+        memset(&preparation, 0, sizeof preparation);
+        ++prepare_index;
+    }
+    return AI_OK;
 }
 
 /* Validate completed output size and record elapsed on-board job time. */

@@ -73,8 +73,11 @@ The 64 MACs form an 8x8 outer-product array. Each clock broadcasts eight A and
 eight B operands. Runtime M/N masks handle tail tiles. The RTL contains no model
 weights, convolution dimensions, class count or fixed CNN layer controller.
 
-MicroBlaze uploads the raw input once, loads immutable B weights, bias bytes,
-row bases and reduction-offset descriptors, then schedules generic commands.
+Before opening HTTP, MicroBlaze uploads all weights/biases once to
+the [resident model cache](../hardware/accelerator/docs/resident_model.md).
+Later requests reuse them. Each request uploads raw input once and supplies row
+bases and reduction-offset descriptors, then schedules generic commands.
+The MAC's LOAD_B command copies the selected resident weights into B scratch.
 The FPGA gathers A from its own activation RAM and passes C directly to the
 affine operator. Pooling and the next layer consume resident activations. The
 CPU reads only the hardware class and ten final logits.
@@ -114,10 +117,11 @@ Authentic presets send their original pixels without cropping or centering.
 Native 28x28 uploads retain pixel positions; drawing normalization is a UI
 convenience rather than a claimed step in the original training pipeline.
 
-Each image requires 281,640 MACs and 116 tile commands. Including operand
+Each image requires 281,640 MACs and 116 tile commands plus 31 resident B loads. Including operand
 pipeline cycles, the MAC core reports 9,644 cycles. The tensor engine adds
-172,322 cycles, totaling 181,966 cycles or 1,819.66 us at 100 MHz, including
-FPGA-internal gather and RAM movement. CPU uploads/scheduling and HTTP are extra.
+172,322 cycles. Model-to-B loading adds 22,120 cycles, totaling 204,086 cycles or
+2,040.86 us at 100 MHz, including FPGA-internal gather and RAM movement.
+The one-time startup model upload, CPU descriptors/scheduling and HTTP are extra.
 
 ### Why FPGA compute time stays constant
 
@@ -135,10 +139,11 @@ change accumulator results, not the number of clocks.
 | Total | 116 | | 9,644 |
 
 The backend reads each completed MAC/vector command's hardware cycle counter
-and accumulates them separately and together. The browser divides their total
-by the reported 100 MHz clock: `181966 / 100000000 * 1000000 = 1819.66 us`.
+and accumulates them separately and together, including the resident-weight
+loader. The browser divides their total by the reported 100 MHz clock:
+`204086 / 100000000 * 1000000 = 2040.86 us`.
 This remains constant for the fixed graph even though it comes from counter
-reads. PIO transfers, tensor addressing, network traffic and browser scheduling
+reads. PIO transfers, descriptor handling, network traffic and browser scheduling
 are excluded, so inference and total-request times vary. The tensor engine's
 236 commands include resident-memory transfers; the detailed breakdown is in
 [local tensors](../hardware/accelerator/docs/local_tensors.md).
@@ -150,8 +155,8 @@ are excluded, so inference and total-request times vary. The tensor engine's
 | FPGA | Artix-7 XC7A100T; MicroBlaze and tile at 100 MHz |
 | BRAM | 128 KiB for loader and interrupt-vector forwarding |
 | DDR2 | 128 MiB at `0x80000000..0x87FFFFFF` |
-| AI64 MAC | Data-only `0x44B00000..0x44B0FFFF`, ABI 0.1 PIO |
-| AITM local tensors | Data-only `0x44B10000..0x44B1FFFF`, ABI 0.1 PIO |
+| AI64 MAC | Data-only `0x44B00000..0x44B0FFFF`, ABI 0.2 PIO, 48 KiB resident model RAM |
+| AITM local tensors | Data-only `0x44B10000..0x44B1FFFF`, ABI 0.2 PIO, resident biases |
 | Cache | 4 KiB instruction cache over DDR; data cache disabled |
 | Network | Preserved EthernetLite/LAN8720A and lwIP RAW stack |
 | HTTP | Configurable example default: `http://192.168.1.50` |
@@ -209,7 +214,14 @@ authentic preset and press **Predict digit**. The original `make boot` and
 The production C scheduler with test-only MAC/vector emulation matches all
 6,070 golden intermediate values and 10,000 logits for the fixed 1,000-image
 subset. Host correctness is 982/1,000. This is separate from physical FPGA
-accuracy; interrupted board runs are not complete measurements.
+accuracy; interrupted board runs are not complete measurements. The current
+[local-tensor board report](../hardware/accelerator/docs/local_tensors_acceptance.md)
+records the earlier per-image weight-upload profile: 20/20 predictions and all 200 logits matching the reference, with
+227.95 ms mean on-board inference. These are earlier recorded measurements,
+not a full 1,000-image physical accuracy result. The
+[resident-model report](../hardware/accelerator/docs/resident_model.md#physical-acceptance--4-december-2026-europeistanbul)
+records 105.45 ms mean inference on the same 20 inputs. Use `model_cache_hit` and zero upload word counts to
+verify reuse; the board script reports warm latency separately.
 
 ```sh
 make accelerator-test
@@ -219,7 +231,7 @@ make http-browser-test
 python3 tools/test_mnist_board.py --count 1000
 ```
 
-See the [physical acceptance report](../hardware/accelerator/docs/full_offload_acceptance.md),
+See the [current physical acceptance report](../hardware/accelerator/docs/local_tensors_acceptance.md),
 [register/build details](../hardware/accelerator/docs/bringup.md), and
 [parameter inventory](../models/mnist_lenet5/README.md). Future models need
 validated metadata, parameters and lowering adapters. The same bounded GEMM

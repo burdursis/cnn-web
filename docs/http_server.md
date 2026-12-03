@@ -109,9 +109,15 @@ or unavailable model 503, full scheduler 503, backend deadline 504, backend fail
 
 On the matched AI64 build, MNIST returns the predicted class, ten signed INT8
 `values`, dequantized `scores`, `score_semantics: logits`, backend/latency and
-actual `accelerated_macs: 281640`, `accelerator_cycles: 181966`, `mac_cycles: 9644`, `operator_cycles: 172322`, and
+actual `accelerated_macs: 281640`, `accelerator_cycles: 204086`, `mac_cycles: 9644`,
+`operator_cycles: 172322`, `model_load_cycles: 22120`, and
 `accelerator_clock_hz: 100000000`. Execution placement
-is `fpga-local-tensors`. Explicit MNIST CPU requests and builds against the
+is `fpga-local-tensors`. The resident-model ABI 0.2 also reports `model_cache_hit`,
+`model_upload_words` and `bias_upload_words`: startup uploads 11,060/60 words
+before HTTP listens, so even the first normal inference uploads zero. A lost
+or mismatched cache tag triggers a safe reload on the next request. See
+[resident parameters](../hardware/accelerator/docs/resident_model.md).
+Explicit MNIST CPU requests and builds against the
 preserved non-accelerator BSP return 503 unsupported. The separate
 `tensor-diagnostic` returns `status: diagnostic_only`, backend, latency, a generic
 output tensor and `values: [CRC32, pixel_sum]`.

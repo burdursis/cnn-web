@@ -37,13 +37,14 @@ MNIST_SMOKE = r"""
     for(let i=0;i<300 && document.getElementById('predict').disabled;i++) await wait();
     check(!document.getElementById('predict').disabled,'prediction timeout');
     const result=window.__mnistResponses.at(-1);
-    check(result?.backend==='fpga' && result.execution==='fpga-local-tensors' && result.accelerated_macs===281640 && result.accelerator_cycles===181966,'all-operator FPGA execution counters');
+    check(result?.backend==='fpga' && result.execution==='fpga-local-tensors' && result.accelerated_macs===281640 && result.accelerator_cycles===204086,'all-operator FPGA execution counters');
     check(result.mac_cycles===9644 && result.operator_cycles===172322,'separate MAC and numerical operator counters');
+    check(result.model_load_cycles===22120 && (!result.model_cache_hit || (result.model_upload_words===0 && result.bias_upload_words===0)),'resident model counters');
     check(JSON.stringify(result.values)===JSON.stringify(expected),'exact signed logits');
     check(document.getElementById('digit').textContent===String(result.predicted_class),'digit display');
     check(result.accelerator_clock_hz===100000000,'clock from matched hardware');
     check(document.getElementById('latency').textContent===`${Math.round(result.latency_us/1000)} ms`,'on-board inference milliseconds');
-    check(document.getElementById('fpga-time').textContent==='1819.66 µs','complete FPGA numerical compute time');
+    check(document.getElementById('fpga-time').textContent==='2040.86 µs','complete FPGA numerical compute time');
     const wall=parseFloat(document.getElementById('request-time').textContent),fps=parseFloat(document.getElementById('request-fps').textContent);
     check(wall>0 && Math.abs(fps-1000/wall)<.02,'HTTP wall time and equivalent FPS');
   };

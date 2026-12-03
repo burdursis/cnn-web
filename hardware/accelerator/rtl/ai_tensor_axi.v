@@ -1,5 +1,5 @@
 // Module: Vivado-compatible wrapper exposing the generic SystemVerilog core as an AXI-Lite module reference.
-// Local activation RAM and direct MAC epilogue. AITM ABI 0.1.
+// Local activation RAM and direct MAC epilogue. AITM ABI 0.2, resident biases.
 // No model weights, image dimensions, layer order or class count in this RTL.
 module ai_tensor_axi (
     (* X_INTERFACE_PARAMETER = "XIL_INTERFACENAME CLK, ASSOCIATED_BUSIF S_AXI, ASSOCIATED_RESET resetn, FREQ_HZ 100000000" *)

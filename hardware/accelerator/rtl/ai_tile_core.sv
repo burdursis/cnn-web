@@ -1,5 +1,5 @@
 // Module: Model-independent signed INT8 outer-product tile. AXI moves operands/results; fixed-cycle MAC control contains no CNN layer sequencing.
-// Generic 8x8 INT8 outer-product MAC tile. Bring-up ABI 0.1, programmed I/O.
+// Generic 8x8 INT8 outer-product MAC tile. ABI 0.2, resident model RAM.
 // No model weights, image dimensions, layer order or class count in this RTL.
 // Data path: CPU -> A/B banks -> registered operands -> 64 MACs -> C registers.
 // Software supplies M/N/K. Bias, quantization, and pooling are outside this core.
@@ -47,6 +47,16 @@ module ai_tile_core (
     reg busy, done, error;
     reg issuing, operand_valid;
     reg [31:0] cycles, error_code;
+    reg [15:0] model_source;
+    reg [31:0] model_tag;
+    reg loading, load_store;
+    reg [13:0] load_address;
+    reg [3:0] load_bank;
+    reg [5:0] load_word;
+    reg [6:0] load_words;
+    // Separate from B scratch: a synchronous model read feeds one B word/2 clocks.
+    (* ram_style = "block" *) reg [31:0] model_mem [0:12287];
+    reg [31:0] model_data_q;
     assign local_busy = busy;
     assign local_done = done;
     assign local_m = m; assign local_n = n; assign local_k = k;
@@ -55,9 +65,19 @@ module ai_tile_core (
     wire control_write = write_commit && write_address == 16'h000c && write_strobe == 4'hf;
     wire abort_command = control_write && write_data == 4;
     wire start_command = control_write && write_data == 1 && !busy && !local_lock && m >= 1 && m <= 8 && n >= 1 && n <= 8 && k >= 1 && k <= 256;
+    wire [16:0] model_end = {1'b0,model_source} + n * ((({8'd0,k}+3) >> 2) << 2);
+    wire load_command = control_write && write_data == 8 && !busy && !local_lock &&
+        model_tag != 0 && n >= 1 && n <= 8 && k >= 1 && k <= 256 && model_end <= 49152;
+    wire model_write = resetn && write_commit && !busy && !local_lock &&
+        write_address >= 16'h4000 && write_address[1:0] == 0 && write_strobe == 15;
     assign s_axi_awready = !aw_pending && !s_axi_bvalid;
     assign s_axi_wready = !w_pending && !s_axi_bvalid;
     assign s_axi_arready = !s_axi_rvalid;
+
+    always @(posedge clk) begin
+        if (model_write) model_mem[write_address[15:2]-14'h1000] <= write_data;
+        if (busy && loading && !load_store) model_data_q <= model_mem[load_address];
+    end
 
     (* ram_style = "distributed" *) reg [31:0] a_mem [0:7][0:63];
     (* ram_style = "distributed" *) reg [31:0] b_mem [0:7][0:63];
@@ -76,7 +96,9 @@ module ai_tile_core (
                 if (busy && issuing) begin
                     a_q[row] <= a_value[row]; b_q[row] <= b_value[row];
                 end
-                if (write_commit && !busy && !local_lock && write_address[15:8] == (16'h2000 + row*256) >> 8 && write_address[1:0] == 0)
+                if (busy && loading && load_store && load_bank == row)
+                    b_mem[row][load_word] <= model_data_q;
+                else if (write_commit && !busy && !local_lock && write_address[15:8] == (16'h2000 + row*256) >> 8 && write_address[1:0] == 0)
                     for (integer lane = 0; lane < 4; lane = lane + 1)
                         if (write_strobe[lane]) b_mem[row][write_address[7:2]][lane*8 +: 8] <= write_data[lane*8 +: 8];
             end
@@ -119,6 +141,8 @@ module ai_tile_core (
             m <= 0; n <= 0; k <= 0; index_k <= 0;
             busy <= 0; done <= 0; error <= 0; cycles <= 0; error_code <= 0;
             issuing <= 0; operand_valid <= 0;
+            model_source <= 0; model_tag <= 0; loading <= 0; load_store <= 0;
+            load_address <= 0; load_bank <= 0; load_word <= 0; load_words <= 0;
         end else begin
             if (s_axi_awvalid && s_axi_awready) begin
                 aw_pending <= 1; write_address <= s_axi_awaddr;
@@ -128,31 +152,51 @@ module ai_tile_core (
             end
             if (s_axi_bvalid && s_axi_bready) s_axi_bvalid <= 0;
             if (busy) begin
-                // One operand-register cycle followed by K MAC cycles gives K+1 busy cycles.
                 cycles <= cycles + 1;
-                operand_valid <= issuing;
-                if (issuing) begin
-                    index_k <= index_k + 1;
-                    if ({1'b0,index_k} + 1 == k) issuing <= 0;
+                if (loading) begin
+                    load_store <= !load_store;
+                    if (load_store) begin
+                        load_address <= load_address + 1;
+                        if ({1'b0,load_word} + 1 == load_words) begin
+                            load_word <= 0; load_bank <= load_bank + 1;
+                            if (load_bank + 1 == n) begin busy <= 0; done <= 1; loading <= 0; end
+                        end else load_word <= load_word + 1;
+                    end
+                end else begin
+                    // One operand-register stage then K products: K+1 busy clocks.
+                    operand_valid <= issuing;
+                    if (issuing) begin
+                        index_k <= index_k + 1;
+                        if ({1'b0,index_k} + 1 == k) issuing <= 0;
+                    end
+                    if (!issuing) begin busy <= 0; done <= 1; end
                 end
-                if (!issuing) begin busy <= 0; done <= 1; end
             end
             if (write_commit) begin
                 aw_pending <= 0; w_pending <= 0; s_axi_bvalid <= 1; s_axi_bresp <= 0;
                 if (write_address[1:0] != 0) s_axi_bresp <= 2;
                 else if (control_write && write_data == 4) begin
                     busy <= 0; done <= 0; error <= 0; error_code <= 0;
-                    issuing <= 0; operand_valid <= 0;
+                    issuing <= 0; operand_valid <= 0; loading <= 0; load_store <= 0;
                 end else if (busy || local_lock) s_axi_bresp <= 2;
                 else if (write_address == 16'h000c && write_strobe == 15) begin
                     if (write_data == 2) begin done <= 0; error <= 0; error_code <= 0; end
                     else if (start_command) begin
                         busy <= 1; done <= 0; error <= 0; error_code <= 0; index_k <= 0; cycles <= 0;
-                        issuing <= 1; operand_valid <= 0;
+                        issuing <= 1; operand_valid <= 0; loading <= 0;
+                    end else if (load_command) begin
+                        busy <= 1; done <= 0; error <= 0; error_code <= 0; cycles <= 0;
+                        issuing <= 0; operand_valid <= 0; loading <= 1; load_store <= 0;
+                        load_address <= model_source[15:2]; load_bank <= 0; load_word <= 0;
+                        load_words <= ({1'b0,k}+3) >> 2;
                     end else begin error <= 1; error_code <= 1; s_axi_bresp <= 2; end
                 end else if (write_address == 16'h0014 && write_strobe == 15 && write_data >= 1 && write_data <= 8) m <= write_data[3:0];
                 else if (write_address == 16'h0018 && write_strobe == 15 && write_data >= 1 && write_data <= 8) n <= write_data[3:0];
                 else if (write_address == 16'h001c && write_strobe == 15 && write_data >= 1 && write_data <= 256) k <= write_data[8:0];
+                else if (write_address == 16'h0038 && write_strobe == 15 && write_data < 49152 && write_data[1:0] == 0)
+                    model_source <= write_data[15:0];
+                else if (write_address == 16'h003c && write_strobe == 15) model_tag <= write_data;
+                else if (model_write) model_tag <= 0;
                 else if ((write_address >= 16'h1000 && write_address < 16'h1800) ||
                          (write_address >= 16'h2000 && write_address < 16'h2800)) begin end
                 else s_axi_bresp <= 2;
@@ -163,8 +207,8 @@ module ai_tile_core (
                 if (s_axi_araddr[1:0] != 0) s_axi_rresp <= 2;
                 else case (s_axi_araddr)
                     16'h0000: s_axi_rdata <= 32'h41493634; // AI64
-                    16'h0004: s_axi_rdata <= 32'h00000001; // bring-up ABI 0.1
-                    16'h0008: s_axi_rdata <= 3; // GEMM, programmed-I/O; no DMA
+                    16'h0004: s_axi_rdata <= 32'h00000002; // ABI 0.2
+                    16'h0008: s_axi_rdata <= 7; // GEMM, PIO, resident model; no DMA
                     16'h0010: s_axi_rdata <= {29'd0,error,done,busy};
                     16'h0014: s_axi_rdata <= {28'd0,m};
                     16'h0018: s_axi_rdata <= {28'd0,n};
@@ -175,6 +219,9 @@ module ai_tile_core (
                     16'h002c: s_axi_rdata <= 32'h00080008;
                     16'h0030: s_axi_rdata <= 256;
                     16'h0034: s_axi_rdata <= 4096;
+                    16'h0038: s_axi_rdata <= model_source;
+                    16'h003c: s_axi_rdata <= model_tag;
+                    16'h0040: s_axi_rdata <= 49152;
                     default: begin
                         if (s_axi_araddr >= 16'h3000 && s_axi_araddr < 16'h3100 && !busy && !local_lock)
                             s_axi_rdata <= result[s_axi_araddr[7:2]];

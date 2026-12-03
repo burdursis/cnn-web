@@ -63,7 +63,9 @@ typedef struct ai_job {
     uint32_t started_ms, latency_us, cursor, crc, sum;
     uint32_t accelerated_macs, accelerator_cycles, accelerator_clock_hz;
     /* Hardware busy cycles exclude PIO/scheduling; their sum is accelerator_cycles. */
-    uint32_t mac_cycles, operator_cycles;
+    uint32_t mac_cycles, operator_cycles, model_load_cycles;
+    uint32_t model_upload_words, bias_upload_words;
+    unsigned model_cache_hit;
     /* Classification is supplied by the backend; API serialization never runs argmax. */
     uint32_t predicted_class;
     unsigned has_classification;
@@ -83,6 +85,9 @@ const char *ai_status_name(ai_status_t s);
 const char *ai_dtype_name(ai_dtype_t dtype);
 ai_status_t ai_tensor_validate(const ai_tensor_desc_t *d, uint32_t bytes);
 void ai_init(void);
+/* Call until terminal before starting HTTP. Advances one bounded startup slice
+ * and cancels backend preparation if its five-second deadline expires. */
+ai_status_t ai_prepare(uint32_t now_ms);
 /* Input is borrowed and must remain immutable until job release. */
 ai_status_t ai_submit(const ai_model_t *m, ai_input_t input, const char *backend, uint32_t now_ms,
                       ai_job_t **out);

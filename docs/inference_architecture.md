@@ -55,7 +55,8 @@ Backend terminal status likewise guarantees no further memory access.
 Its preprocessing ID is `mnist-lenet5-u8-q17-v1`. The imported parameter bytes
 remain unchanged. All convolution/dense MACs execute on the generic FPGA tile;
 The generic local-tensor engine performs raw input conversion, bias/ASR7/saturation,
-ReLU, pooling and signed argmax. MicroBlaze uploads weights/descriptors and schedules commands. Intermediate
+ReLU, pooling and signed argmax. MicroBlaze uploads weights/biases once on the
+startup before opening HTTP and schedules requests using resident model RAM. Intermediate
 activations stay in two FPGA block-RAM slots; direct private ports connect
 activation gather to MAC A and MAC C to bias/ReLU. Only final logits are read. The
 CPU backend supports only the separate diagnostic, so explicit `backend=cpu`
@@ -67,8 +68,9 @@ It is verified independently with Python zlib on host and board.
 
 ## LeNet integration
 
-See [AI64 bring-up](../hardware/accelerator/docs/bringup.md) for the implemented
-ABI 0.1 PIO contract, model mapping, build/deployment and validation commands.
+See [AI64 bring-up](../hardware/accelerator/docs/bringup.md) and
+[resident model parameters](../hardware/accelerator/docs/resident_model.md) for
+the implemented ABI 0.2 PIO contract, model mapping and validation commands.
 The [implementation plan](../hardware/accelerator/docs/implementation_plan.md)
 records exact graph/layout/quantization and later DMA/operator stages. No
 training, random parameters, H5 re-export or FC rescaling is used.
@@ -77,6 +79,10 @@ The host reference runs the same production scheduler with both MMIO engines
 emulated only in the test binary. It matches all 6,070 provided intermediate
 golden bytes and all 10,000 output logits for 1,000 authentic fixed inputs.
 Hardware accuracy and latency must come from the separate board report.
+The current report is [resident-model acceptance](../hardware/accelerator/docs/resident_model.md).
+The [local-tensor report](../hardware/accelerator/docs/local_tensors_acceptance.md)
+predates resident weights. The earlier
+full-offload report describes the CPU-mediated activation profile.
 Authentic browser presets send their raw bytes exactly; the FPGA vector engine maps
 pixels with `(127*p+127)/255`. Internal/output scale is 1/128, distinct from the
 raw transport descriptor's 1/255 convention. No preset crop/centering occurs.

@@ -1,5 +1,10 @@
 # Preserved hardware configuration
 
+This document describes the original UART-only target built by `make hardware`.
+The DDR/Ethernet boot extension and current MAC/local-tensor build are described
+in the [architecture overview](architecture.md) and
+[architecture/run guide](architecture_and_running.md).
+
 Device `xc7a100tcsg324-1`, top `design_1_wrapper`, Block Design `design_1`.
 The original project selects the part directly and has no `board_part`; rebuilding
 does not require Digilent board-store files. The UART external interface is

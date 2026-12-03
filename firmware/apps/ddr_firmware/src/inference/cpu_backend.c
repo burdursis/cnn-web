@@ -56,4 +56,5 @@ const ai_backend_t ai_cpu_backend = {"cpu",
                                      start,
                                      step,
                                      cancel,
+                                     NULL,
                                      NULL};

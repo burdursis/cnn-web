@@ -9,3 +9,7 @@ remain subject to their stated license. AMD/Xilinx tool-generated material and
 vendor IP remain subject to their respective terms. No Vivado/Vitis IP library,
 generated driver tree, bitstream, XSA, ELF or tool installation is included in
 the repository's source set.
+
+Explicit prebuilt release ZIPs under releases/ may contain the project's matched
+bitstream and firmware artifacts. Packaging them does not change the applicable
+third-party terms; retain the accompanying LICENSE and NOTICES.txt.
